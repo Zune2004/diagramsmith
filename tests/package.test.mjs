@@ -29,12 +29,17 @@ test("plugin.json and marketplace.json parse and agree on name and version", () 
 });
 
 test("SKILL.md has name and description frontmatter", () => {
-  const skill = fs.readFileSync(path.join(ROOT, "skills", "diagramsmith", "SKILL.md"), "utf8");
-  const fmMatch = skill.match(/^---\r?\n([\s\S]*?)\r?\n---/);
-  assert.ok(fmMatch, "SKILL.md must start with YAML frontmatter");
-  const fm = fmMatch[1];
-  assert.match(fm, /^name:\s*diagramsmith\s*$/m);
-  assert.match(fm, /^description:\s*\S+/m);
+  for (const rel of [["skills", "diagramsmith", "SKILL.md"], ["SKILL.md"]]) {
+    const skill = fs.readFileSync(path.join(ROOT, ...rel), "utf8");
+    const fmMatch = skill.match(/^---\r?\n([\s\S]*?)\r?\n---/);
+    assert.ok(fmMatch, `${rel.join("/")} must start with YAML frontmatter`);
+    const fm = fmMatch[1];
+    assert.match(fm, /^name:\s*diagramsmith\s*$/m);
+    assert.match(fm, /^description:\s*\S+/m);
+    // An unquoted value containing ": " is invalid YAML: the skill then loads with no description and never triggers.
+    const desc = fm.match(/^description:\s*(.*)$/m)[1];
+    assert.ok(desc.startsWith('"') || !/:\s/.test(desc), `${rel.join("/")}: quote the description (it contains ": ")`);
+  }
 });
 
 test("no file outside _source/ mentions banned legacy names or local machine paths", () => {

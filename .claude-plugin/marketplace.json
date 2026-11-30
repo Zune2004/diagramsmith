@@ -3,6 +3,9 @@
   "owner": {
     "name": "Zune2004"
   },
+  "metadata": {
+    "description": "diagramsmith: local Mermaid, Excalidraw-style and interactive HTML diagrams for Claude Code."
+  },
   "plugins": [
     {
       "name": "diagramsmith",
