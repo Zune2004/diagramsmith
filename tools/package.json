@@ -1,0 +1,12 @@
+{
+  "name": "diagramsmith-tools",
+  "private": true,
+  "description": "Local Mermaid + Excalidraw-style renderers used by diagramsmith",
+  "type": "module",
+  "dependencies": {
+    "@dagrejs/dagre": "^3.1.3",
+    "@excalidraw/utils": "^0.1.8",
+    "@mermaid-js/mermaid-cli": "^12.0.0",
+    "puppeteer": "^25.16.0"
+  }
+}

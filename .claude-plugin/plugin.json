@@ -1,0 +1,10 @@
+{
+  "name": "diagramsmith",
+  "version": "0.1.0",
+  "description": "Local Mermaid and Excalidraw-style diagram renderer with interactive HTML explorers and 7 style presets.",
+  "author": {
+    "name": "Zune2004"
+  },
+  "license": "MIT",
+  "repository": "https://github.com/Zune2004/diagramsmith"
+}

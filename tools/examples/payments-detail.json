@@ -1,0 +1,15 @@
+{
+  "title": "Payments internals",
+  "direction": "LR",
+  "nodes": [
+    {"id": "intent", "label": "Create intent", "color": "teal", "detail": "Creates a payment intent with an **idempotency key** (the order id)."},
+    {"id": "sca", "label": "3-D Secure?", "shape": "diamond", "color": "orange"},
+    {"id": "capture", "label": "Capture", "color": "green"},
+    {"id": "hook", "label": "Webhook", "color": "violet", "tooltip": "Provider calls us back asynchronously"}
+  ],
+  "edges": [
+    {"from": "intent", "to": "sca"},
+    {"from": "sca", "to": "capture", "label": "passed"},
+    {"from": "capture", "to": "hook", "label": "confirm", "style": "dashed"}
+  ]
+}

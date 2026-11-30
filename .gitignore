@@ -1,0 +1,11 @@
+node_modules/
+demo.html
+demo.excalidraw
+style-gallery.*
+diagrams/
+*.png
+*.svg
+!tools/examples/*.png
+!tools/examples/*.svg
+!docs/*.png
+!docs/*.svg

@@ -1,0 +1,61 @@
+{
+  "title": "Checkout system",
+  "subtitle": "hover to trace, click for details, + badges open or expand",
+  "direction": "TB",
+  "nodes": [
+    {"id": "web", "label": "Web app", "color": "blue",
+     "tooltip": "React SPA served from the CDN",
+     "detail": "The **customer-facing** storefront.\n\n- Calls the API with a short-lived JWT\n- Retries failed `POST /order` calls once\n\nSee the [React docs](https://react.dev) for the framework."},
+    {"id": "api", "label": "API\n(FastAPI)", "color": "violet",
+     "tooltip": "Validates, authorises and orchestrates an order",
+     "detail": "Double-click, or use the badge, to see the **internals** as a nested diagram.\n\n```\nPOST /order -> 201 | 402 | 429\n```",
+     "drill": {
+       "title": "API internals",
+       "direction": "LR",
+       "nodes": [
+         {"id": "router", "label": "Router", "color": "violet", "detail": "Maps `POST /order` to the handler and enforces rate limits."},
+         {"id": "auth", "label": "Auth", "color": "orange", "shape": "diamond", "tooltip": "JWT valid and not expired?"},
+         {"id": "orders", "label": "Order service", "color": "blue", "detail": "Builds the order and talks to payments + the database."},
+         {"id": "val", "label": "Validators", "color": "gray"}
+       ],
+       "edges": [
+         {"from": "router", "to": "auth"},
+         {"from": "auth", "to": "orders", "label": "ok"},
+         {"from": "orders", "to": "val", "label": "check"}
+       ]
+     }},
+    {"id": "pay", "label": "Payments", "color": "teal", "link": "https://stripe.com/docs",
+     "tooltip": "Wraps the card processor",
+     "drill": "payments-detail.json"},
+    {"id": "ok", "label": "Paid?", "shape": "diamond", "color": "orange",
+     "tooltip": "Decision on the payment provider's response"},
+    {"id": "db", "label": "Postgres", "shape": "ellipse", "color": "green",
+     "detail": "Orders and payments tables. Writes happen in one transaction."},
+    {"id": "queue", "label": "Job queue", "color": "yellow", "tooltip": "Redis-backed, at-least-once"},
+    {"id": "worker", "label": "Worker", "color": "pink", "detail": "Sends the receipt and updates stock. **Idempotent** by order id."},
+    {"id": "email", "label": "Email", "shape": "ellipse", "color": "gray"}
+  ],
+  "edges": [
+    {"from": "web", "to": "api", "label": "POST /order", "detail": "JSON body with cart id and payment method."},
+    {"from": "api", "to": "pay", "label": "charge"},
+    {"from": "pay", "to": "ok"},
+    {"from": "ok", "to": "db", "label": "yes"},
+    {"from": "ok", "to": "web", "label": "no", "style": "dashed"},
+    {"from": "db", "to": "queue", "label": "enqueue"},
+    {"from": "queue", "to": "worker"},
+    {"from": "worker", "to": "email", "label": "receipt"}
+  ],
+  "groups": [
+    {"id": "cloud", "label": "Request path", "nodes": ["api", "pay", "ok"], "color": "violet",
+     "detail": "Everything on the synchronous request path. p95 budget: **200 ms**."},
+    {"id": "data", "label": "Async side", "nodes": ["db", "queue", "worker"], "color": "green", "collapsed": false,
+     "detail": "Runs after the response is sent; failures are retried."}
+  ],
+  "steps": [
+    {"title": "Customer pays", "text": "The **web app** posts the cart to the API.", "nodes": ["web", "api"], "edges": [["web", "api"]]},
+    {"title": "Charge the card", "text": "The API asks **Payments** to charge, then waits for the provider.", "edges": [["api", "pay"], ["pay", "ok"]]},
+    {"title": "Success path", "text": "Paid orders are written to Postgres.", "edges": [["ok", "db"]]},
+    {"title": "Failure path", "text": "A declined card goes back to the browser as a `402`.", "edges": [["ok", "web"]]},
+    {"title": "Receipt, later", "text": "The write enqueues a job; a worker emails the receipt.", "edges": [["db", "queue"], ["queue", "worker"], ["worker", "email"]]}
+  ]
+}

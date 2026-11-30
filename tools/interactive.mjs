@@ -1,0 +1,275 @@
+// Interactive mode, build side (pure functions, no browser):
+//   planInteractive()        spec -> docs (root + nested "drill" diagrams) -> variants (one per collapsed-zone combination)
+//   buildInteractiveHtml()   rendered SVGs + metadata -> one self-contained HTML file
+// The viewer itself lives in tools/viewer/.
+
+import fs from "node:fs";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+import zlib from "node:zlib";
+import { hoistFonts } from "./fonts.mjs";
+import { getRelativeLuminance } from "./color.mjs";
+
+const VIEWER = path.join(path.dirname(fileURLToPath(import.meta.url)), "viewer");
+const read = (f) => fs.readFileSync(path.join(VIEWER, f), "utf8");
+const esc = (s) => String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+const str = (v) => (v == null ? "" : String(v));
+const oneLine = (s) => str(s).replace(/\s*\n\s*/g, " ").trim();
+
+export const MAX_DEPTH = 3;      // nested diagrams below the root
+export const MAX_CGROUPS = 3;    // collapsible zones per diagram (each combination is pre-rendered: 2^n variants)
+
+// ------------------------------------------------------------------ plan
+
+export function planInteractive(rootSpec, { rootFile, loadSpec, warn }) {
+  if (!rootSpec || typeof rootSpec !== "object") {
+    throw new Error("invalid diagram spec: expected an object");
+  }
+  if (rootSpec.nodes !== undefined && !Array.isArray(rootSpec.nodes)) {
+    throw new Error('invalid diagram spec: "nodes" must be an array');
+  }
+  const docs = [];
+
+  const visit = (spec, dir, parent, chain, depth, fallbackTitle) => {
+    const id = `d${docs.length}`;
+    const doc = { id, spec, parent, depth, title: oneLine(spec.title) || fallbackTitle || "Diagram", drills: Object.create(null) };
+    docs.push(doc);
+    doc.stepMs = Number(spec.stepMs) > 400 ? Number(spec.stepMs) : (parent ? docs.find((d) => d.id === parent.doc).stepMs : 3500);
+    const nodeIds = new Set((spec.nodes || []).map((n) => n.id));
+
+    // --- nested diagrams: node.drill = inline spec object, or a path to another spec.json
+    for (const n of spec.nodes || []) {
+      if (!n.drill) continue;
+      if (depth >= MAX_DEPTH) { warn(`node "${n.id}": drill is nested deeper than ${MAX_DEPTH} levels, ignored`); continue; }
+      let child, childDir = dir, nextChain = chain;
+      if (typeof n.drill === "string") {
+        const f = path.resolve(dir, n.drill);
+        if (chain.includes(f)) { warn(`node "${n.id}": drill "${n.drill}" would loop back to a parent diagram, ignored`); continue; }
+        if (!fs.existsSync(f)) { warn(`node "${n.id}": drill file not found: ${n.drill}`); continue; }
+        child = loadSpec(f); childDir = path.dirname(f); nextChain = [...chain, f];
+      } else child = n.drill;
+      if (!child || !Array.isArray(child.nodes) || !child.nodes.length) { warn(`node "${n.id}": drill needs a spec with "nodes", ignored`); continue; }
+      doc.drills[n.id] = visit(child, childDir, { doc: id, node: n.id }, nextChain, depth + 1, oneLine(n.label ?? n.id)).id;
+    }
+
+    // --- collapsible zones (groups). Disjoint groups only; every combination is rendered ahead of time.
+    const taken = new Set();
+    doc.cgroups = [];
+    for (const g of spec.groups || []) {
+      if (g.collapsible === false) continue;
+      const members = (g.nodes || []).filter((m) => nodeIds.has(m));
+      if (members.length < 2) continue;
+      if (members.some((m) => taken.has(m))) { warn(`group "${g.id}" shares nodes with another group, not collapsible`); continue; }
+      if (doc.cgroups.length >= MAX_CGROUPS) { warn(`group "${g.id}": only ${MAX_CGROUPS} collapsible zones per diagram, not collapsible`); continue; }
+      members.forEach((m) => taken.add(m));
+      doc.cgroups.push({ id: g.id, label: oneLine(g.label ?? g.id), color: g.color || "gray", nodes: members, detail: str(g.detail), collapsed: g.collapsed === true });
+    }
+    const n = doc.cgroups.length;
+    doc.initial = n ? doc.cgroups.map((g) => (g.collapsed ? "1" : "0")).join("") : "x";
+    doc.base = n ? "0".repeat(n) : "x";
+    doc.variants = [];
+    for (let m = 0; m < 2 ** n; m++) {
+      const key = n ? m.toString(2).padStart(n, "0") : "x";
+      const collapsed = new Set(doc.cgroups.filter((_, i) => key[i] === "1").map((g) => g.id));
+      doc.variants.push({ key, ...variantSpec(spec, doc.cgroups, collapsed) });
+    }
+
+    // --- guided steps
+    doc.steps = (spec.steps || []).map((s, i) => normalizeStep(s, i, spec, nodeIds, warn, doc.drills));
+    doc.autoSteps = false;
+    if (!doc.steps.length && spec.tour !== false) { doc.steps = autoTour(spec); doc.autoSteps = doc.steps.length > 0; }
+    return doc;
+  };
+
+  visit(rootSpec, path.dirname(rootFile), null, [rootFile], 0, "");
+  return { docs, story: buildStory(docs) };
+}
+
+// No explicit steps: walk the graph breadth-first from its sources, one step per level, so every diagram can be presented.
+function autoTour(spec) {
+  const nodes = (spec.nodes || []).filter((n) => n.shape !== "text"), edges = spec.edges || [];
+  if (nodes.length < 3) return [];
+  const byId = new Map(nodes.map((n) => [n.id, n]));
+  const incoming = new Set(edges.filter((e) => byId.has(e.from)).map((e) => e.to));
+  const roots = nodes.filter((n) => !incoming.has(n.id)).map((n) => n.id);
+  let level = roots.length ? roots : [nodes[0].id];
+  const seen = new Set(level), levels = [];
+  while (level.length) {
+    levels.push(level);
+    const next = [];
+    for (const id of level) for (const e of edges) if (e.from === id && byId.has(e.to) && !seen.has(e.to)) { seen.add(e.to); next.push(e.to); }
+    level = next;
+  }
+  const rest = nodes.map((n) => n.id).filter((id) => !seen.has(id));
+  if (rest.length) levels.push(rest);
+  const MAX = 12;
+  const merged = [];
+  const per = Math.ceil(levels.length / MAX);
+  for (let i = 0; i < levels.length; i += per) merged.push(levels.slice(i, i + per).flat());
+  const done = new Set();
+  return merged.map((ids) => {
+    ids.forEach((id) => done.add(id));
+    const into = edges.filter((e) => ids.includes(e.to) && done.has(e.from) && !ids.includes(e.from)).map((e) => [e.from, e.to]);
+    const within = edges.filter((e) => ids.includes(e.from) && ids.includes(e.to)).map((e) => [e.from, e.to]);
+    const names = ids.map((id) => oneLine(byId.get(id).label ?? id));
+    const title = names.join(" · ");
+    const text = ids.map((id) => str(byId.get(id).tooltip) || firstLine(byId.get(id).detail)).filter(Boolean).join(" ");
+    return { title: title.length > 70 ? title.slice(0, 67) + "..." : title, text, notes: "", dive: [], nodes: ids, edges: [...into, ...within] };
+  });
+}
+const firstLine = (md) => {
+  const l = str(md).split("\n").map((x) => x.trim()).find((x) => x && !x.startsWith("```")) || "";
+  return l.replace(/^[-*]\s+/, "").replace(/[*`]/g, "").replace(/\[([^\]]+)\]\([^)]*\)/g, "$1").slice(0, 160);
+};
+
+// One continuous walk through every diagram: a doc's steps in order, diving into the nested diagrams a step
+// names (or, if none are named, after the last step), then coming back for the next step.
+function buildStory(docs) {
+  const byId = new Map(docs.map((d) => [d.id, d]));
+  const out = [];
+  const walk = (doc, path) => {
+    const here = [...path, doc.id], seen = new Set();
+    doc.steps.forEach((s, i) => {
+      out.push({ doc: doc.id, i, path: here });
+      for (const nodeId of s.dive || []) { const child = doc.drills[nodeId]; if (child && !seen.has(child)) { seen.add(child); walk(byId.get(child), here); } }
+    });
+    for (const child of Object.values(doc.drills)) if (!seen.has(child)) { seen.add(child); walk(byId.get(child), here); }
+  };
+  walk(docs[0], []);
+  return out;
+}
+
+function normalizeStep(s, i, spec, nodeIds, warn, drills = Object.create(null)) {
+  const ok = (id) => (nodeIds.has(id) ? true : (warn(`step ${i + 1}: unknown node "${id}", ignored`), false));
+  const edges = [];
+  for (const e of s.edges || []) {
+    if (Array.isArray(e)) edges.push([e[0], e[1]]);
+    else if (typeof e === "number") { const ed = (spec.edges || [])[e]; if (ed) edges.push([ed.from, ed.to]); else warn(`step ${i + 1}: no edge #${e}`); }
+    else if (e && e.from) edges.push([e.from, e.to]);
+  }
+  const nodes = (s.nodes || []).filter(ok);
+  for (const [a, b] of edges) for (const x of [a, b]) if (ok(x) && !nodes.includes(x)) nodes.push(x);
+  if (!s.edges && nodes.length > 1) {
+    for (const e of spec.edges || []) if (nodes.includes(e.from) && nodes.includes(e.to)) edges.push([e.from, e.to]);
+  }
+  const dive = (Array.isArray(s.dive) ? s.dive : s.dive ? [s.dive] : []).filter((id) => drills[id] || (warn(`step ${i + 1}: dive "${id}" has no nested diagram, ignored`), false));
+  return { title: oneLine(s.title) || `Step ${i + 1}`, text: str(s.text), notes: str(s.notes), dive, nodes, edges: edges.filter(([a, b]) => nodeIds.has(a) && nodeIds.has(b)) };
+}
+
+// A copy of the spec with some zones collapsed to a single node. Edges into/out of a zone are re-pointed at it and merged.
+function variantSpec(spec, cgroups, collapsedIds) {
+  const aliasMap = new Map();
+  const collapsed = cgroups.filter((g) => collapsedIds.has(g.id));
+  for (const g of collapsed) {
+    for (const m of g.nodes) {
+      aliasMap.set(m, `__grp_${g.id}`);
+    }
+  }
+
+  const nodes = (spec.nodes || []).filter((n) => !aliasMap.has(n.id));
+  for (const g of collapsed) {
+    nodes.push({
+      id: `__grp_${g.id}`, label: `${g.label}\n+${g.nodes.length} components`, color: g.color, fill: "hachure",
+      tooltip: `${g.nodes.length} components, collapsed`, detail: g.detail, isGroup: true, gid: g.id, count: g.nodes.length,
+    });
+  }
+
+  const merged = new Map();
+  for (const e of spec.edges || []) {
+    const from = aliasMap.get(e.from) || e.from;
+    const to = aliasMap.get(e.to) || e.to;
+    if (from === to) continue;
+    const k = JSON.stringify([from, to]);
+    const m = merged.get(k);
+    if (!m) merged.set(k, { ...e, from, to, labels: e.label ? [e.label] : [], dashed: e.style === "dashed", n: 1 });
+    else {
+      if (e.label && !m.labels.includes(e.label)) m.labels.push(e.label);
+      if (e.detail) m.detail = [m.detail, e.detail].filter(Boolean).join("\n\n");
+      m.dashed = m.dashed && e.style === "dashed"; m.n++;
+    }
+  }
+  const edges = [...merged.values()].map(({ labels, dashed, n, ...e }) => ({
+    ...e, label: labels.length > 2 ? `${labels.slice(0, 2).join(", ")} +${labels.length - 2}` : labels.join(", "),
+    style: dashed ? "dashed" : e.style === "dashed" ? "solid" : e.style,
+  }));
+
+  const groups = (spec.groups || []).filter((g) => !collapsedIds.has(g.id));
+  const alias = Object.create(null);
+  for (const [k, v] of aliasMap) {
+    alias[k] = v;
+  }
+  return { spec: { ...spec, nodes, edges, groups, steps: undefined }, alias };
+}
+
+// ------------------------------------------------------------------ html
+
+// styles[0] is the one shown first; every other style is pre-rendered too, for the live Style menu.
+// Each variant carries `render[styleId] = { meta, scene, svg }` (filled in by the caller).
+export function buildInteractiveHtml({ plan, styles, colorOf, dark, carriers = [], theme = undefined }) {
+  const order = [];                                     // every svg, in a fixed order, so fonts can be hoisted together
+  for (const doc of plan.docs) for (const v of doc.variants) for (const st of styles) order.push(v.render[st.id]);
+  const { svgs, css: fonts } = hoistFonts(order.map((r) => r.svg), carriers);
+  order.forEach((r, i) => (r.svg = svgs[i]));
+
+  const svgMap = {};
+  const docs = {};
+  for (const doc of plan.docs) {
+    const variants = {};
+    for (const v of doc.variants) {
+      for (const st of styles) {
+        const r = v.render[st.id];
+        svgMap[`${doc.id}|${st.id}|${v.key}`] = r.svg;
+        variants[`${st.id}|${v.key}`] = {
+          meta: r.meta,
+          alias: v.alias,
+          nodes: (v.spec.nodes || []).map((n) => {
+            const [stroke, bg] = colorOf(st, n.color);
+            return {
+              id: n.id, label: str(n.label ?? n.id), shape: n.shape || "rectangle", stroke, bg: bg === "transparent" ? null : bg,
+              tooltip: str(n.tooltip), detail: str(n.detail), link: str(n.link), drill: doc.drills[n.id] || "",
+              isGroup: !!n.isGroup, gid: n.gid || "", count: n.count || 0,
+            };
+          }),
+          edges: (v.spec.edges || []).map((e) => ({ from: e.from, to: e.to, label: str(e.label), detail: str(e.detail), style: e.style || "solid" })),
+          groups: (v.spec.groups || []).map((g) => ({ id: g.id, label: str(g.label ?? g.id), nodes: g.nodes || [], detail: str(g.detail), collapsible: doc.cgroups.some((c) => c.id === g.id) })),
+        };
+      }
+    }
+    const base = doc.variants.find((v) => v.key === doc.base);
+    docs[doc.id] = {
+      id: doc.id, title: doc.title, subtitle: str(doc.spec.subtitle), parent: doc.parent, steps: doc.steps, autoSteps: doc.autoSteps, stepMs: doc.stepMs,
+      cgroups: doc.cgroups.map(({ id, label, nodes, detail }) => ({ id, label, nodes, detail })),
+      initial: doc.initial, base: doc.base, variants,
+      scenes: Object.fromEntries(styles.map((st) => [st.id, base.render[st.id].scene])),
+    };
+  }
+
+  const root = plan.docs[0];
+  const primaryStyle = styles[0];
+  const isDarkCanvas = primaryStyle.mode === "dark" || getRelativeLuminance(primaryStyle.canvas) <= 0.5;
+
+  const data = {
+    root: root.id,
+    dark: dark != null ? !!dark : isDarkCanvas,
+    style: primaryStyle.id,
+    styles: styles.map((st) => ({ id: st.id, name: st.name, mode: st.mode, canvas: st.canvas, ink: st.ink, accent: st.accent })),
+    docs,
+    story: plan.story,
+  };
+  if (theme !== undefined) {
+    data.theme = theme;
+  }
+  // Everything big (SVGs + metadata) travels as one gzip blob: the page unpacks it at start-up. ~5x smaller than inline.
+  const payload = zlib.gzipSync(Buffer.from(JSON.stringify({ data, svgs: svgMap })), { level: 9 }).toString("base64");
+
+  const parts = {
+    TITLE: esc(root.title),
+    CSS: read("viewer.css"),
+    JS: read("viewer.js"),
+    FONTS: fonts,
+    PAYLOAD: payload,
+    LOGO: "",
+  };
+  // One pass, so inserted content (which may contain "{{") is never re-scanned.
+  return read("template.html").replace(/\{\{(TITLE|CSS|JS|FONTS|PAYLOAD|LOGO)\}\}/g, (_, k) => parts[k]);
+}

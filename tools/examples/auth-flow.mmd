@@ -1,0 +1,5 @@
+flowchart LR
+  user([User]) --> api[API Gateway]
+  api --> auth{Token valid?}
+  auth -->|yes| svc[Orders service] --> db[(Postgres)]
+  auth -->|no| err[401]

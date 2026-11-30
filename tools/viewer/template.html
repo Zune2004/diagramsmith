@@ -1,0 +1,110 @@
+<!doctype html>
+<html lang="en" data-theme="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{{TITLE}}</title>
+<style id="ix-fonts">{{FONTS}}</style>
+<style>{{CSS}}</style>
+</head>
+<body>
+<header id="bar">
+  <div class="brand">{{LOGO}}
+    <button id="b-back" hidden title="Back to the parent diagram ( Esc )" aria-label="Back to the parent diagram">&lsaquo;</button>
+    <nav id="crumbs" aria-label="Diagram path"></nav>
+    <button id="b-toc" hidden title="All the diagrams inside this page ( O )" aria-pressed="false">Contents <b id="toc-n"></b></button>
+    <span id="sub"></span>
+  </div>
+  <div class="ctl">
+    <input id="q" type="search" placeholder="Search  ( / )" aria-label="Search components" autocomplete="off">
+    <span id="qn" aria-live="polite"></span>
+    <select id="b-style" hidden aria-label="Diagram style" title="Style ( T )"></select>
+    <button id="b-tour" hidden title="A guided walk through every diagram ( S )" aria-pressed="false">&#9654; Tour</button>
+    <button id="b-steps" hidden title="Guided walkthrough ( S )" aria-pressed="false">Steps</button>
+    <button id="b-present" hidden title="Present full screen ( P )" aria-pressed="false">Present</button>
+    <button id="b-flow" hidden title="Animate data flow ( A )" aria-pressed="false">Flow</button>
+    <button id="b-zones" hidden title="Collapse / expand all zones ( C )">Zones</button>
+    <button id="b-out" title="Zoom out ( - )" aria-label="Zoom out">&minus;</button>
+    <span id="zoom" aria-hidden="true">100%</span>
+    <button id="b-in" title="Zoom in ( + )" aria-label="Zoom in">+</button>
+    <button id="b-fit" title="Fit to screen ( F )">Fit</button>
+    <button id="b-map" title="Minimap ( M )" aria-pressed="true">Map</button>
+    <button id="b-theme" title="Light / dark ( D )">Theme</button>
+    <details id="exp">
+      <summary title="Export">Export</summary>
+      <div class="menu">
+        <button data-exp="svg">SVG image</button>
+        <button data-exp="png">PNG image</button>
+        <button data-exp="excalidraw">.excalidraw (editable)</button>
+        <button data-exp="link">Copy link</button>
+        <button data-exp="embed">Copy embed code</button>
+      </div>
+    </details>
+    <button id="b-help" title="Shortcuts ( ? )" aria-label="Keyboard shortcuts">?</button>
+  </div>
+</header>
+
+<main id="stage" tabindex="-1" aria-label="Interactive diagram"></main>
+
+<div id="mini" aria-hidden="true"><svg><use href="#none"></use></svg><div id="mini-vp"></div></div>
+
+<aside id="toc" aria-label="Contents" aria-hidden="true">
+  <div class="toc-head"><strong id="toc-title"></strong><button id="toc-close" aria-label="Close contents" title="Close ( O )">&times;</button></div>
+  <p id="toc-hint">Boxes with a <span class="toc-badge">&#8599;</span> badge open a deeper diagram. Pick one below, or let the tour walk you through them.</p>
+  <button id="toc-tour" class="primary" hidden>&#9654; Take the tour</button>
+  <nav id="toc-list"></nav>
+</aside>
+
+<aside id="panel" aria-label="Details" aria-hidden="true">
+  <button id="p-close" aria-label="Close details" title="Close ( Esc )">&times;</button>
+  <div id="p-body"></div>
+</aside>
+
+<div id="stepbar" role="region" aria-label="Guided walkthrough">
+  <div id="st-chapter"></div>
+  <div class="st-top"><span id="st-idx"></span><strong id="st-title"></strong><button id="st-x" aria-label="Exit walkthrough" title="Exit ( Esc )">&times;</button></div>
+  <div id="st-text"></div>
+  <div id="st-notes"></div>
+  <div class="st-ctl">
+    <button id="st-prev" title="Previous ( Left )">&lsaquo; Prev</button>
+    <button id="st-play" title="Play / pause ( Space )">Play</button>
+    <button id="st-next" title="Next ( Right )">Next &rsaquo;</button>
+    <button id="st-skip" hidden title="Skip to the next chapter ( ] )">Next chapter &raquo;</button>
+    <span id="st-dots"></span>
+  </div>
+</div>
+
+<div id="present-progress"></div>
+<canvas id="laser"></canvas>
+<div id="cards"></div>
+<div id="tip" role="tooltip"></div>
+
+<div id="help" hidden>
+  <div class="helpbox">
+    <h2>Shortcuts</h2>
+    <dl>
+      <dt>Drag / wheel</dt><dd>pan / zoom</dd>
+      <dt>Click</dt><dd>select &amp; open details</dd>
+      <dt>Double-click</dt><dd>open nested diagram / expand zone</dd>
+      <dt>+ badges</dt><dd>open nested diagram, expand or collapse a zone</dd>
+      <dt>Esc</dt><dd>clear selection, then go back up</dd>
+      <dt>F &nbsp; + &nbsp; -</dt><dd>fit / zoom in / zoom out</dd>
+      <dt>S &nbsp; P</dt><dd>guided tour or steps / present full screen (Left, Right, Space, N = notes)</dd>
+      <dt>] &nbsp; [</dt><dd>skip to the next / previous chapter of the tour</dd>
+      <dt>O</dt><dd>contents: every diagram inside this page</dd>
+      <dt>Drag a node</dt><dd>stretch it; it springs back</dd>
+      <dt>T</dt><dd>next style</dd>
+      <dt>A &nbsp; C</dt><dd>animate flow / collapse all zones</dd>
+      <dt>/</dt><dd>search</dd>
+      <dt>M &nbsp; D</dt><dd>minimap / dark mode</dd>
+      <dt>Tab, Enter</dt><dd>move between nodes, open one</dd>
+    </dl>
+    <button id="h-close">Close</button>
+  </div>
+</div>
+
+<noscript>This diagram needs JavaScript.</noscript>
+<script type="application/octet-stream" id="ix-payload">{{PAYLOAD}}</script>
+<script>{{JS}}</script>
+</body>
+</html>
