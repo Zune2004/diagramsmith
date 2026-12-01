@@ -2,12 +2,34 @@
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import zlib from "node:zlib";
+import { fileURLToPath } from "node:url";
 import { createRequire } from "node:module";
 import { renderMermaid, renderExcalidraw, renderInteractive } from "./diagram.mjs";
 import { PRESETS, OPTIONS } from "./styles.mjs";
 
 const require = createRequire(import.meta.url);
 const PROTOCOL_VERSION = "2025-06-18";
+const TOOLS_DIR = path.dirname(fileURLToPath(import.meta.url));
+const VIEWER_DIR = path.join(TOOLS_DIR, "viewer");
+
+export const UI_EXTENSION_ID = "io.modelcontextprotocol/ui";
+export const UI_MIME_TYPE = "text/html;profile=mcp-app";
+export const UI_RESOURCE_URI = "ui://diagramsmith/explorer";
+export const MAX_INLINE_PAYLOAD_BYTES = 5 * 1024 * 1024;
+
+export const UI_RESOURCE_META = {
+  ui: {
+    csp: {
+      connectDomains: [],
+      resourceDomains: [],
+      frameDomains: [],
+      baseUriDomains: [],
+    },
+    permissions: {},
+    prefersBorder: true,
+  },
+};
 
 const PRESET_IDS = Object.keys(PRESETS);
 
@@ -52,6 +74,11 @@ export const MCP_TOOLS = [
       },
       required: ["spec"],
     },
+    _meta: {
+      ui: {
+        resourceUri: UI_RESOURCE_URI,
+      },
+    },
   },
   {
     name: "list_styles",
@@ -62,6 +89,77 @@ export const MCP_TOOLS = [
     },
   },
 ];
+
+export function getUiCapability(clientCapabilities) {
+  return clientCapabilities?.extensions?.[UI_EXTENSION_ID];
+}
+
+export function supportsMcpApps(clientCapabilities) {
+  const uiCap = getUiCapability(clientCapabilities);
+  return Boolean(Array.isArray(uiCap?.mimeTypes) && uiCap.mimeTypes.includes(UI_MIME_TYPE));
+}
+
+export function getToolsForClient(uiEnabled) {
+  if (uiEnabled) return MCP_TOOLS;
+  return MCP_TOOLS.map((tool) => {
+    if (!tool._meta) return tool;
+    const { _meta, ...rest } = tool;
+    return rest;
+  });
+}
+
+export function buildMcpShellHtml(version = "0.3.0") {
+  const readViewer = (file) => fs.readFileSync(path.join(VIEWER_DIR, file), "utf8");
+  const escAttr = (s) => String(s).replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+  const waitMarkup =
+    '<div id="ds-wait" role="status" aria-live="polite">' +
+    '<div class="ds-wait-card">' +
+    '<p id="ds-wait-title" class="ds-wait-title">Waiting for diagram...</p>' +
+    '<p id="ds-wait-sub" class="ds-wait-sub">The interactive explorer will load here once rendering finishes.</p>' +
+    "</div></div>";
+  const template = readViewer("template.html")
+    .replace(
+      '<html lang="en" data-theme="light">',
+      `<html lang="en" data-theme="light" data-ds-mode="mcp-app" data-ds-state="waiting" data-ds-version="${escAttr(version)}">`
+    )
+    .replace("<body>", `<body>\n${waitMarkup}`);
+  const parts = {
+    TITLE: "diagramsmith explorer",
+    CSS: `${readViewer("viewer.css")}\n${readViewer("shell.css")}`,
+    JS: `${readViewer("viewer.js")}\n${readViewer("shell.js")}`,
+    FONTS: "",
+    PAYLOAD: "",
+    LOGO: "",
+  };
+  return template.replace(/\{\{(TITLE|CSS|JS|FONTS|PAYLOAD|LOGO)\}\}/g, (_, k) => parts[k]);
+}
+
+export function buildInteractiveToolResult(text, html, uiEnabled, maxBytes = MAX_INLINE_PAYLOAD_BYTES) {
+  if (!uiEnabled) {
+    return { content: [{ type: "text", text }] };
+  }
+  const payload = zlib.gzipSync(Buffer.from(html, "utf8"), { level: 9 }).toString("base64");
+  const payloadBytes = Buffer.byteLength(payload, "utf8");
+  if (payloadBytes > maxBytes) {
+    const sizeMb = (payloadBytes / (1024 * 1024)).toFixed(1);
+    return {
+      content: [
+        {
+          type: "text",
+          text: `${text}\n\nNote: interactive explorer payload (${sizeMb} MB) exceeds the 5 MB inline limit; open the HTML file directly.`,
+        },
+      ],
+    };
+  }
+  return {
+    content: [{ type: "text", text }],
+    structuredContent: {
+      mimeType: "text/html",
+      encoding: "gzip+base64",
+      payload,
+    },
+  };
+}
 
 let seq = 0;
 
@@ -122,7 +220,7 @@ function errorResult(message) {
   };
 }
 
-async function callTool(name, args = {}) {
+async function callTool(name, args = {}, { uiEnabled = false } = {}) {
   const log = (...a) => console.error(...a);
   const outDir = getOutputDir();
 
@@ -211,7 +309,8 @@ async function callTool(name, args = {}) {
       });
       const editable = outPath.replace(/\.html$/, ".excalidraw");
       const text = fs.existsSync(editable) ? `Wrote ${outPath}\nEditable source: ${editable}` : `Wrote ${outPath}`;
-      return { content: [{ type: "text", text }] };
+      const html = uiEnabled ? fs.readFileSync(outPath, "utf8") : "";
+      return buildInteractiveToolResult(text, html, uiEnabled);
     } catch (err) {
       return errorResult(err?.message || String(err));
     }
@@ -228,6 +327,7 @@ export async function startMcpServer() {
   console.warn = (...args) => console.error(...args);
 
   const pkg = require("./package.json");
+  let clientSupportsUi = false;
   const send = (msg) => {
     writeStdout(JSON.stringify(msg) + "\n");
   };
@@ -249,14 +349,23 @@ export async function startMcpServer() {
     }
 
     if (method === "initialize") {
+      clientSupportsUi = supportsMcpApps(params?.capabilities);
       if (!isNotification) {
         send({
           jsonrpc: "2.0",
           id,
           result: {
             protocolVersion: PROTOCOL_VERSION,
-            capabilities: { tools: {} },
-            serverInfo: { name: "diagramsmith", version: pkg.version || "0.2.3" },
+            capabilities: {
+              tools: {},
+              resources: {},
+              extensions: {
+                [UI_EXTENSION_ID]: {
+                  mimeTypes: [UI_MIME_TYPE],
+                },
+              },
+            },
+            serverInfo: { name: "diagramsmith", version: pkg.version || "0.3.0" },
           },
         });
       }
@@ -268,15 +377,64 @@ export async function startMcpServer() {
       return;
     }
 
+    if (method === "resources/list") {
+      if (!isNotification) {
+        send({
+          jsonrpc: "2.0",
+          id,
+          result: {
+            resources: [
+              {
+                uri: UI_RESOURCE_URI,
+                name: "diagramsmith_explorer",
+                description: "Interactive diagram explorer (pan/zoom, search, details, nested diagrams, tour, style switcher).",
+                mimeType: UI_MIME_TYPE,
+                _meta: UI_RESOURCE_META,
+              },
+            ],
+          },
+        });
+      }
+      return;
+    }
+
+    if (method === "resources/read") {
+      if (isNotification) return;
+      const uri = params?.uri;
+      if (typeof uri !== "string" || !uri) {
+        send({ jsonrpc: "2.0", id, error: { code: -32602, message: "Invalid params: missing resource uri" } });
+        return;
+      }
+      if (uri !== UI_RESOURCE_URI) {
+        send({ jsonrpc: "2.0", id, error: { code: -32002, message: `Resource not found: ${uri}` } });
+        return;
+      }
+      send({
+        jsonrpc: "2.0",
+        id,
+        result: {
+          contents: [
+            {
+              uri: UI_RESOURCE_URI,
+              mimeType: UI_MIME_TYPE,
+              text: buildMcpShellHtml(pkg.version || "0.3.0"),
+              _meta: UI_RESOURCE_META,
+            },
+          ],
+        },
+      });
+      return;
+    }
+
     if (method === "tools/list") {
-      if (!isNotification) send({ jsonrpc: "2.0", id, result: { tools: MCP_TOOLS } });
+      if (!isNotification) send({ jsonrpc: "2.0", id, result: { tools: getToolsForClient(clientSupportsUi) } });
       return;
     }
 
     if (method === "tools/call") {
       const toolName = params?.name;
       const toolArgs = params?.arguments || {};
-      const result = await callTool(toolName, toolArgs);
+      const result = await callTool(toolName, toolArgs, { uiEnabled: clientSupportsUi });
       if (!isNotification) send({ jsonrpc: "2.0", id, result });
       return;
     }

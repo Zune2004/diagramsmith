@@ -99,6 +99,8 @@ read: [skills/diagramsmith/SKILL.md]
 
 Run diagramsmith as a stdio MCP server with `"command": "npx"` and `"args": ["-y", "diagramsmith", "mcp"]`. Rendered files are written to `DIAGRAMSMITH_OUT` if set, or `~/diagrams` by default (`<home>/diagrams`). The four tools are `render_mermaid`, `render_diagram`, `render_interactive` and `list_styles`.
 
+In hosts that support **MCP Apps** (`io.modelcontextprotocol/ui`, such as Claude Desktop, ChatGPT, and Goose), `render_interactive` also links to the `ui://diagramsmith/explorer` resource so the diagram renders inline while still saving the standalone HTML file. Inside the conversation, you see the full interactive explorer—pan and zoom, search, node details, nested diagrams, guided tour, host theme matching, live style switching, and optional fullscreen mode—without leaving the chat.
+
 If you want to pre-install packages or check your browser beforehand, run `npx -y diagramsmith doctor` (or `node <package-dir>/skills/diagramsmith/tools/setup.mjs`).
 
 **Claude Desktop** (`claude_desktop_config.json`):

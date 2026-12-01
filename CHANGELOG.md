@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.3.0 (2026-12-01)
+
+- **MCP Apps interactive explorer (`io.modelcontextprotocol/ui`):** `diagramsmith mcp` now advertises the `resources` capability and the `io.modelcontextprotocol/ui` extension (`text/html;profile=mcp-app`), negotiates UI capability with MCP clients, serves the self-contained `ui://diagramsmith/explorer` shell via `resources/list` and `resources/read` with strict zero-external-domain CSP and permissions `_meta`, attaches `_meta.ui.resourceUri` to `render_interactive`, and returns gzip-packed HTML in `structuredContent` (falling back to file path + message when over 5 MB).
+- **MCP Apps shell:** handles the `ui/initialize` / `ui/notifications/initialized` handshake over `postMessage` JSON-RPC 2.0, shows a waiting message until `ui/notifications/tool-result` arrives, unpacks the explorer without `eval` or remote scripts, adapts to `containerDimensions` (including `ui/notifications/size-changed`), follows host `theme` and CSS variables (`ui/notifications/host-context-changed`), and supports `fullscreen` mode (`ui/request-display-mode`).
+- **Backwards compatibility & version bump:** hosts without MCP Apps receive text-only tool metadata and results as before, CLI behavior is unchanged, and versions across `package.json`, `skills/diagramsmith/tools/package.json`, `.claude-plugin/`, `gemini-extension.json`, and `server.json` are updated to `0.3.0`.
+
 ## 0.2.3 (2026-12-01)
 
 - Listed in the official MCP Registry as io.github.Zune2004/diagramsmith (server.json; mcpName in package.json).

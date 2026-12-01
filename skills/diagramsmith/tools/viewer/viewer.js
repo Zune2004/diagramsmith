@@ -2,9 +2,20 @@
 "use strict";
 const $ = (s, r = document) => r.querySelector(s);
 // The page ships ONE gzip blob (every SVG + all metadata); unpack it before anything else.
+async function waitForPayloadText() {
+  const existing = $("#ix-payload")?.textContent?.trim();
+  if (existing) return existing;
+  return await new Promise((resolve) => {
+    window.__dsBoot = (payloadText) => {
+      delete window.__dsBoot;
+      resolve(String(payloadText || "").trim());
+    };
+  });
+}
 async function loadPayload() {
   if (typeof DecompressionStream === "undefined") throw new Error("this page needs a current browser (Chrome, Edge, Firefox or Safari 16.4+)");
-  const bin = atob($("#ix-payload").textContent.trim()), bytes = new Uint8Array(bin.length);
+  const rawText = await waitForPayloadText();
+  const bin = atob(rawText), bytes = new Uint8Array(bin.length);
   for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
   return JSON.parse(await new Response(new Blob([bytes]).stream().pipeThrough(new DecompressionStream("gzip"))).text());
 }
@@ -1155,7 +1166,7 @@ const hexRgb = (hx) => { let t = hx.slice(1); if (t.length === 3) t = [...t].map
 const mixHex = (a, b, k) => { const x = hexRgb(a), y = hexRgb(b); return "#" + x.map((v, i) => Math.round(v + (y[i] - v) * k).toString(16).padStart(2, "0")).join(""); };
 const lum = (hx) => { const [r, g, b] = hexRgb(hx); return 0.299 * r + 0.587 * g + 0.114 * b; };
 const rootEl = document.documentElement;
-let themePref = D.theme || (D.dark ? "dark" : store.get("ix-theme") || (matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light"));
+let themePref = window.__dsHostTheme || D.theme || (D.dark ? "dark" : store.get("ix-theme") || (matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light"));
 // Applies the current style's colours to the page chrome. A style with a dark canvas forces the dark chrome and hides the toggle.
 function setTheme(t, persist = true) {
   const ST = curStyle(), nat = isNative();
@@ -1175,6 +1186,7 @@ function setTheme(t, persist = true) {
   else { rootEl.style.setProperty("--accent", ST.accent); rootEl.style.setProperty("--accent-ink", lum(ST.accent) > 150 ? "#101114" : "#ffffff"); }
 }
 setTheme(themePref, false);
+window.__dsSetTheme = (t) => { if (t === "light" || t === "dark") { themePref = t; setTheme(t, false); } };
 $("#b-theme").addEventListener("click", () => setTheme(themePref === "dark" ? "light" : "dark"));
 
 // ---- live style menu: every style is pre-rendered, so switching is a cross-fade
