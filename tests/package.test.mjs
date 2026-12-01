@@ -20,7 +20,7 @@ test("plugin.json and marketplace.json parse and agree on name and version", () 
   const market = JSON.parse(fs.readFileSync(path.join(ROOT, ".claude-plugin", "marketplace.json"), "utf8"));
 
   assert.equal(plugin.name, "diagramsmith");
-  assert.equal(plugin.version, "0.1.0");
+  assert.equal(plugin.version, "0.2.0");
   assert.equal(market.name, "diagramsmith");
   assert.ok(Array.isArray(market.plugins) && market.plugins.length === 1);
   assert.equal(market.plugins[0].name, plugin.name);
@@ -63,7 +63,7 @@ test("no file outside _source/ mentions banned legacy names or local machine pat
 });
 
 test("tools/diagram.mjs imports none of the removed modules", () => {
-  const src = fs.readFileSync(path.join(ROOT, "tools", "diagram.mjs"), "utf8");
+  const src = fs.readFileSync(path.join(ROOT, "skills", "diagramsmith", "tools", "diagram.mjs"), "utf8");
   const specs = [];
   for (const m of src.matchAll(/^\s*import\s+[\s\S]*?\s+from\s+["']([^"']+)["']/gm)) specs.push(m[1]);
   for (const m of src.matchAll(/\bimport\(\s*["']([^"']+)["']\s*\)/g)) specs.push(m[1]);
@@ -82,4 +82,87 @@ test("tools/diagram.mjs imports none of the removed modules", () => {
     }
   }
   assert.deepEqual(bad, [], `Removed imports found in tools/diagram.mjs:\n${bad.join("\n")}`);
+});
+
+test("all package, plugin, gemini-extension versions agree on 0.2.0 and match --version", async () => {
+  const { spawnSync } = await import("node:child_process");
+  const rootPkg = JSON.parse(fs.readFileSync(path.join(ROOT, "package.json"), "utf8"));
+  const toolsPkg = JSON.parse(fs.readFileSync(path.join(ROOT, "skills", "diagramsmith", "tools", "package.json"), "utf8"));
+  const plugin = JSON.parse(fs.readFileSync(path.join(ROOT, ".claude-plugin", "plugin.json"), "utf8"));
+  const market = JSON.parse(fs.readFileSync(path.join(ROOT, ".claude-plugin", "marketplace.json"), "utf8"));
+  const gemini = JSON.parse(fs.readFileSync(path.join(ROOT, "gemini-extension.json"), "utf8"));
+
+  assert.equal(rootPkg.version, "0.2.0");
+  assert.equal(toolsPkg.version, "0.2.0");
+  assert.equal(plugin.version, "0.2.0");
+  assert.equal(market.plugins[0].version, "0.2.0");
+  assert.equal(gemini.version, "0.2.0");
+
+  const r = spawnSync(process.execPath, [path.join(ROOT, "skills", "diagramsmith", "tools", "diagram.mjs"), "--version"], {
+    encoding: "utf8",
+  });
+  assert.equal(r.status, 0);
+  assert.equal(r.stdout.trim(), "0.2.0");
+});
+
+test("root package.json dependencies match skills/diagramsmith/tools/package.json and npm fields are valid", () => {
+  const rootPkg = JSON.parse(fs.readFileSync(path.join(ROOT, "package.json"), "utf8"));
+  const toolsPkg = JSON.parse(fs.readFileSync(path.join(ROOT, "skills", "diagramsmith", "tools", "package.json"), "utf8"));
+
+  assert.equal(rootPkg.name, "diagramsmith");
+  assert.deepEqual(rootPkg.bin, { diagramsmith: "skills/diagramsmith/tools/diagram.mjs" });
+  assert.equal(rootPkg.engines?.node, ">=20");
+  assert.deepEqual(rootPkg.dependencies, toolsPkg.dependencies);
+  assert.deepEqual(rootPkg.files, [
+    "skills/",
+    ".claude-plugin/",
+    "gemini-extension.json",
+    "SKILL.md",
+    "README.md",
+    "LICENSE",
+    "THIRD_PARTY.md",
+    ".puppeteerrc.cjs",
+  ]);
+
+  const diagramSrc = fs.readFileSync(path.join(ROOT, "skills", "diagramsmith", "tools", "diagram.mjs"), "utf8");
+  assert.ok(diagramSrc.startsWith("#!/usr/bin/env node"), "diagram.mjs must start with #!/usr/bin/env node");
+});
+
+test("gemini-extension.json parses and has no MCP entry", () => {
+  const gemini = JSON.parse(fs.readFileSync(path.join(ROOT, "gemini-extension.json"), "utf8"));
+  assert.equal(gemini.name, "diagramsmith");
+  assert.equal(typeof gemini.version, "string");
+  assert.equal(typeof gemini.description, "string");
+  assert.ok(gemini.description.length > 0);
+  assert.equal(gemini.mcpServers, undefined);
+  assert.equal(gemini.mcp, undefined);
+});
+
+test(".puppeteerrc.cjs sets skipDownload: true at root and in skills/diagramsmith/tools/", async () => {
+  const { createRequire } = await import("node:module");
+  const req = createRequire(import.meta.url);
+  const rootRc = req(path.join(ROOT, ".puppeteerrc.cjs"));
+  const toolsRc = req(path.join(ROOT, "skills", "diagramsmith", "tools", ".puppeteerrc.cjs"));
+  assert.equal(rootRc.skipDownload, true);
+  assert.equal(toolsRc.skipDownload, true);
+});
+
+test("skill folder is self-contained: no ../ and every tools/ path exists", () => {
+  const skillDir = path.join(ROOT, "skills", "diagramsmith");
+  const skillMd = fs.readFileSync(path.join(skillDir, "SKILL.md"), "utf8");
+
+  assert.equal(skillMd.includes("../"), false, "skills/diagramsmith/SKILL.md must not contain ../");
+  assert.equal(skillMd.includes("Use PROACTIVELY"), false, "SKILL.md must not use 'Use PROACTIVELY'");
+  assert.ok(skillMd.includes("Use when"), "SKILL.md should use 'Use when'");
+  assert.ok(skillMd.includes("setup.mjs"), "SKILL.md must mention setup.mjs");
+
+  const toolRefs = new Set();
+  for (const m of skillMd.matchAll(/tools\/[A-Za-z0-9_./-]+/g)) {
+    toolRefs.add(m[0].replace(/[.,`)]+$/, ""));
+  }
+  assert.ok(toolRefs.size >= 4, `Expected multiple tools/ references, found ${toolRefs.size}`);
+  for (const rel of toolRefs) {
+    const full = path.join(skillDir, rel);
+    assert.ok(fs.existsSync(full), `Referenced path does not exist inside skill folder: ${rel}`);
+  }
 });

@@ -28,7 +28,7 @@ import { PRESETS, OPTIONS, DENSITY, FONT_IDS, SAMPLE, PROJECT_CONFIG, resolveSty
 import { getRelativeLuminance, getContrastRatio } from "./color.mjs";
 
 const HEX_RE = /^#([0-9a-f]{3}|[0-9a-f]{6})$/i;
-const USAGE = "usage: diagramsmith <mermaid|excalidraw|interactive|presets|style|check|doctor> [input] [-o out.svg|.png|.html] [--open]";
+const USAGE = "usage: diagramsmith <mermaid|excalidraw|interactive|presets|style|mcp|check|doctor> [input] [-o out.svg|.png|.html] [--open]";
 
 const TOOLS = path.dirname(fileURLToPath(import.meta.url));
 const require = createRequire(import.meta.url);
@@ -70,14 +70,16 @@ export function selfTestExitCode(problems, opts = {}, env = process.env) {
   return isStrict ? 1 : 0;
 }
 
-function die(msg, code = 1) {
-  if (process.env.DIAGRAMSMITH_DEBUG === "1") {
-    console.error(new Error(msg));
-    process.exit(code);
+class DiagramError extends Error {
+  constructor(message, exitCode = 1, extra = {}) {
+    super(message);
+    this.exitCode = exitCode;
+    Object.assign(this, extra);
   }
-  const formatted = msg.startsWith("diagramsmith: ") ? msg : `diagramsmith: ${msg}`;
-  console.error(formatted);
-  process.exit(code);
+}
+
+function die(msg, code = 1, extra = {}) {
+  throw new DiagramError(msg, code, extra);
 }
 
 function ensureDir(dirPath) {
@@ -150,7 +152,7 @@ function openFile(file) {
 }
 
 // Print the rendered size, and warn when the shape will be unreadable once scaled to a page/screen.
-function reportSize(file) {
+function reportSize(file, log = console.log) {
   let w, h;
   if (file.endsWith(".png")) {
     const b = fs.readFileSync(file);
@@ -160,9 +162,9 @@ function reportSize(file) {
     if (!vb) return;
     w = Number(vb[1]); h = Number(vb[2]);
   }
-  console.log(`size ${Math.round(w)}x${Math.round(h)} (aspect ${(w / h).toFixed(1)}:1)`);
-  if (w / h > 3.5) console.log("WARNING: very wide - text will be tiny when scaled to fit. Switch to top-down (flowchart TB / direction TB / \"direction\": \"TB\"), or split it.");
-  if (h / w > 4) console.log("WARNING: very tall - consider left-to-right (LR), or split it.");
+  log(`size ${Math.round(w)}x${Math.round(h)} (aspect ${(w / h).toFixed(1)}:1)`);
+  if (w / h > 3.5) log("WARNING: very wide - text will be tiny when scaled to fit. Switch to top-down (flowchart TB / direction TB / \"direction\": \"TB\"), or split it.");
+  if (h / w > 4) log("WARNING: very tall - consider left-to-right (LR), or split it.");
 }
 
 function defaultOut(input, ext) {
@@ -172,28 +174,45 @@ function defaultOut(input, ext) {
 
 // ---------------------------------------------------------------- mermaid
 
-function renderMermaid(input, opts) {
+export function buildMermaidConfig(style, opts = {}) {
+  const mm = style?.mermaid || {};
+  return {
+    theme: opts.theme || mm.theme || "default",
+    ...(mm.vars && !opts.theme ? { themeVariables: mm.vars } : {}),
+  };
+}
+
+export function renderMermaid(input, opts = {}) {
+  const log = opts.log || console.log;
   if (!fs.existsSync(input)) die(`no such file: ${input}`);
   if (fs.statSync(input).isDirectory()) die(`"${input}" is a directory, expected a file`);
   const out = path.resolve(opts.out || defaultOut(input, "svg"));
   assertNoOverwrite([out], [input]);
   const cli = resolveMermaidCli();
   if (!cli) die("The static Mermaid renderer is optional. Install it once with: npm i -g @mermaid-js/mermaid-cli (or use `diagramsmith interactive flow.mmd`, which needs nothing extra).");
-  ensureDir(path.dirname(out));
-  const cfg = path.join(os.tmpdir(), `diagram-puppeteer-${process.pid}.json`);
   const chrome = findChrome();
-  fs.writeFileSync(cfg, JSON.stringify({ headless: true, ...(chrome ? { executablePath: chrome } : {}), args: ["--no-sandbox"] }));
-  const style = resolveStyle({}, { preset: opts.preset, startDir: path.dirname(path.resolve(input)) });
-  const mm = style.mermaid || {};
-  const mcfg = path.join(os.tmpdir(), `diagram-mermaid-${process.pid}.json`);
-  fs.writeFileSync(mcfg, JSON.stringify({ theme: opts.theme || mm.theme || "default", ...(mm.vars && !opts.theme ? { themeVariables: mm.vars } : {}) }));
-  const args = [cli, "-i", path.resolve(input), "-o", out, "-p", cfg, "-c", mcfg, "-q", "-b", opts.bg || style.canvas];
-  if (out.endsWith(".png")) args.push("-s", String(opts.scale || 2));
-  const r = spawnSync(process.execPath, args, { stdio: ["ignore", "inherit", "pipe"], encoding: "utf8" });
-  fs.rmSync(cfg, { force: true }); fs.rmSync(mcfg, { force: true });
-  if (r.status !== 0) die(`mermaid render failed:\n${(r.stderr || "").trim()}`);
-  console.log(`wrote ${out}`);
-  reportSize(out);
+  if (!chrome) {
+    const source = fs.readFileSync(input, "utf8");
+    die("no Chrome or Edge found: install Google Chrome or Microsoft Edge, or set CHROME_PATH", 2, { mermaidSource: source });
+  }
+  ensureDir(path.dirname(out));
+  const cfg = path.join(os.tmpdir(), `diagram-puppeteer-${process.pid}-${Date.now()}.json`);
+  const style = resolveStyle({}, { preset: opts.preset, startDir: opts.startDir || path.dirname(path.resolve(input)) });
+  const mcfg = path.join(os.tmpdir(), `diagram-mermaid-${process.pid}-${Date.now()}.json`);
+  try {
+    fs.writeFileSync(cfg, JSON.stringify({ headless: true, executablePath: chrome, args: ["--no-sandbox"] }));
+    fs.writeFileSync(mcfg, JSON.stringify(buildMermaidConfig(style, opts)));
+    const args = [cli, "-i", path.resolve(input), "-o", out, "-p", cfg, "-c", mcfg, "-q", "-b", opts.bg || style.canvas];
+    if (out.endsWith(".png")) args.push("-s", String(opts.scale || 2));
+    const r = spawnSync(process.execPath, args, { stdio: ["ignore", "pipe", "pipe"], encoding: "utf8" });
+    if (r.stdout && r.stdout.trim()) log(r.stdout.trimEnd());
+    if (r.status !== 0) die(`mermaid render failed:\n${(r.stderr || "").trim()}`);
+  } finally {
+    fs.rmSync(cfg, { force: true });
+    fs.rmSync(mcfg, { force: true });
+  }
+  log(`wrote ${out}`);
+  reportSize(out, log);
   return out;
 }
 
@@ -427,7 +446,7 @@ function layoutIterative(g, nodes, edges, groups, direction = "TB", nid = (id) =
 // `metaOut` (optional) receives one entry per scene element, in order, saying which spec
 // item it belongs to: {k:"node"|"edge"|"group"|"title"|"annot", id, lbl, txt}. The
 // interactive viewer relies on this matching the exported SVG's top-level <g> order.
-function specToScene(spec, metaOut, style = resolveStyle(spec)) {
+export function specToScene(spec, metaOut, style = resolveStyle(spec), warn = console.log) {
   const dagre = require("@dagrejs/dagre");
   const tag = (el, m) => ((el._m = m), el);
   const colors = (name) => colorsOf(style, name);
@@ -455,7 +474,11 @@ function specToScene(spec, metaOut, style = resolveStyle(spec)) {
   const edges = spec.edges || [];
   const groups = spec.groups || [];
 
-  const ids = new Set(nodes.map((n) => n.id));
+  const ids = new Set();
+  for (const n of nodes) {
+    if (ids.has(n.id)) die(`duplicate node id "${n.id}"`);
+    ids.add(n.id);
+  }
   for (const e of edges) for (const k of ["from", "to"]) if (!ids.has(e[k])) die(`edge references unknown node "${e[k]}"`);
 
   const nid = (id) => `n:${id}`;
@@ -537,7 +560,7 @@ function specToScene(spec, metaOut, style = resolveStyle(spec)) {
         if (ratio < minContrast) {
           const presetInk = PRESETS[style.id]?.ink || style.ink;
           nodeTextInk = presetInk;
-          console.log(`warning: contrast ratio for node "${n.id}" (${ratio}:1) is below minContrast (${minContrast}:1); keeping preset text colour "${presetInk}"`);
+          warn(`warning: contrast ratio for node "${n.id}" (${ratio}:1) is below minContrast (${minContrast}:1); keeping preset text colour "${presetInk}"`);
         }
       }
     }
@@ -697,7 +720,7 @@ async function launchBrowser() {
   if (!chrome) die("no Chrome or Edge found to draw with: install Google Chrome or Microsoft Edge, or set CHROME_PATH");
   const server = await serveTools();
   const browser = await puppeteer.launch({ headless: true, executablePath: chrome, args: ["--no-sandbox"] });
-  return { browser, async close() { await browser.close(); server.close(); }, url: `http://127.0.0.1:${server.address().port}/` };
+  return { browser, async close() { await browser.close(); server.closeAllConnections?.(); server.close(); }, url: `http://127.0.0.1:${server.address().port}/` };
 }
 
 // Export scenes to "svg" (string) or "png" (base64) through ONE local @excalidraw/utils page.
@@ -715,7 +738,22 @@ async function exportScenes(b, scenes, type, opts) {
       ...(type === "png" ? { scale: opts.scale || 2 } : {}),
     };
     const results = [];
-    for (const scene of scenes) results.push(await page.evaluate((s, t, c) => window.__render(s, t, c), scene, type, config));
+    for (const scene of scenes) {
+      let res;
+      try {
+        res = await page.evaluate((s, t, c) => window.__render(s, t, c), scene, type, config);
+      } catch (err) {
+        const msg = err?.message || String(err);
+        if (type === "png" && /blob|canvas|memory|too large/i.test(msg)) {
+          die("too large for PNG at this scale: use -o file.svg, a lower --scale, or split the diagram");
+        }
+        throw err;
+      }
+      if (type === "png" && !res) {
+        die("too large for PNG at this scale: use -o file.svg, a lower --scale, or split the diagram");
+      }
+      results.push(res);
+    }
     return results;
   } finally {
     await page.close();
@@ -723,33 +761,42 @@ async function exportScenes(b, scenes, type, opts) {
 }
 const exportScene = async (b, scene, type, opts) => (await exportScenes(b, [scene], type, opts))[0];
 
-async function renderExcalidraw(input, opts) {
-  if (!input) die("missing input .json/.excalidraw");
-  if (!fs.existsSync(input)) die(`no such file: ${input}`);
-  if (fs.statSync(input).isDirectory()) die(`"${input}" is a directory, expected a file`);
-  const raw = readJson(input);
+export async function renderExcalidraw(input, opts = {}) {
+  const log = opts.log || console.log;
+  let raw;
+  let startDir = opts.startDir || process.cwd();
+  if (opts.raw !== undefined) {
+    raw = opts.raw;
+    if (!opts.out) die("missing output path");
+  } else {
+    if (!input) die("missing input .json/.excalidraw");
+    if (!fs.existsSync(input)) die(`no such file: ${input}`);
+    if (fs.statSync(input).isDirectory()) die(`"${input}" is a directory, expected a file`);
+    raw = readJson(input);
+    startDir = path.dirname(path.resolve(input));
+  }
   const out = path.resolve(opts.out || defaultOut(input, "svg"));
   const editable = out.replace(/\.(svg|png)$/, ".excalidraw");
   const outputsToCheck = [out];
   if (!out.endsWith(".excalidraw") && !out.endsWith(".json")) outputsToCheck.push(editable);
-  assertNoOverwrite(outputsToCheck, [input]);
+  if (input) assertNoOverwrite(outputsToCheck, [input]);
   ensureDir(path.dirname(out));
 
   let scene = raw, style = null;
   if (raw.type !== "excalidraw") {
-    style = resolveStyle(raw, { preset: opts.preset, startDir: path.dirname(path.resolve(input)) });
-    console.log(`style: ${style.id} (${style.source})`);
-    scene = specToScene(raw, undefined, style);
+    style = resolveStyle(raw, { preset: opts.preset, startDir, warn: (m) => log(`warning: ${m}`) });
+    log(`style: ${style.id} (${style.source})`);
+    scene = specToScene(raw, undefined, style, log);
     if (!out.endsWith(".json")) {
       ensureDir(path.dirname(editable));
       fs.writeFileSync(editable, JSON.stringify(scene, null, 2));
-      console.log(`wrote ${editable}`);
+      log(`wrote ${editable}`);
     }
   }
 
   if (out.endsWith(".json")) {
     fs.writeFileSync(out, JSON.stringify(scene, null, 2) + "\n");
-    console.log(`wrote ${out}`);
+    log(`wrote ${out}`);
     return out;
   }
 
@@ -762,61 +809,74 @@ async function renderExcalidraw(input, opts) {
   } finally {
     await b.close();
   }
-  console.log(`wrote ${out}`);
-  reportSize(out);
+  log(`wrote ${out}`);
+  reportSize(out, log);
   return out;
 }
 
 // ---------------------------------------------------------------- interactive (single-file HTML viewer)
 
-async function renderInteractive(input, opts) {
-  if (!input) die("missing input spec.json");
-  if (!fs.existsSync(input)) die(`no such file: ${input}`);
-  if (fs.statSync(input).isDirectory()) die(`"${input}" is a directory, expected a file`);
-  const raw = readJson(input);
+export async function renderInteractive(input, opts = {}) {
+  const log = opts.log || console.log;
+  let raw;
+  let startDir = opts.startDir || process.cwd();
+  let rootFile = opts.rootFile;
+  if (opts.raw !== undefined) {
+    raw = opts.raw;
+    if (!opts.out) die("missing output path");
+    if (!rootFile) rootFile = path.join(startDir, "spec.json");
+  } else {
+    if (!input) die("missing input spec.json");
+    if (!fs.existsSync(input)) die(`no such file: ${input}`);
+    if (fs.statSync(input).isDirectory()) die(`"${input}" is a directory, expected a file`);
+    raw = readJson(input);
+    rootFile = path.resolve(input);
+    startDir = path.dirname(rootFile);
+  }
+  if (!raw || typeof raw !== "object") die("invalid diagram spec: expected an object");
   if (raw.type === "excalidraw") die("interactive mode needs a spec.json (nodes/edges), not a .excalidraw file");
   if (raw.nodes !== undefined && !Array.isArray(raw.nodes)) die('invalid diagram spec: "nodes" must be an array');
   const out = path.resolve(opts.out || defaultOut(input, "html"));
-  if (opts.out) assertNoOverwrite([out], [input]);
+  if (opts.out && input) assertNoOverwrite([out], [input]);
   if (!out.endsWith(".html") && !out.endsWith(".json")) die("interactive output must be a .html or .json file");
 
   const editable = out.replace(/\.html$/, ".excalidraw");
   const outputsToCheck = [out];
   if (!out.endsWith(".json")) outputsToCheck.push(editable);
-  assertNoOverwrite(outputsToCheck, [input]);
+  if (input) assertNoOverwrite(outputsToCheck, [input]);
   ensureDir(path.dirname(out));
 
-  const startDir = path.dirname(path.resolve(input));
+  const loadSpec = opts.loadSpec || readJson;
 
   if (opts.json || out.endsWith(".json")) {
-    const plan = planInteractive(raw, { rootFile: path.resolve(input), loadSpec: readJson, warn: (m) => console.log(`warning: ${m}`) });
+    const plan = planInteractive(raw, { rootFile, loadSpec, warn: (m) => log(`warning: ${m}`) });
     const rootBase = plan.docs[0].variants.find((v) => v.key === plan.docs[0].base);
     const outSpec = rootBase ? rootBase.spec : raw;
     fs.writeFileSync(out, JSON.stringify(outSpec, null, 2) + "\n");
-    console.log(`wrote ${out}`);
+    log(`wrote ${out}`);
     return out;
   }
 
   // spec -> docs (root + nested drill diagrams) -> variants (collapsed-zone combinations) -> scenes
-  const style = resolveStyle(raw, { preset: opts.preset, startDir });
-  console.log(`style: ${style.id} (${style.source})`);
+  const style = resolveStyle(raw, { preset: opts.preset, startDir, warn: (m) => log(`warning: ${m}`) });
+  log(`style: ${style.id} (${style.source})`);
   const styles = [style];
   if (opts.styles) {
     const want = opts.styles === "all" ? Object.keys(PRESETS) : opts.styles.split(",").map((x) => x.trim()).filter(Boolean);
     for (const id of want) {
-      if (!PRESETS[id]) console.log(`warning: unknown preset "${id}" in --styles, skipped`);
-      else if (!styles.some((s) => s.id === id)) styles.push(resolveStyle({}, { preset: id }));
+      if (!PRESETS[id]) log(`warning: unknown preset "${id}" in --styles, skipped`);
+      else if (!styles.some((s) => s.id === id)) styles.push(resolveStyle({}, { preset: id, warn: (m) => log(`warning: ${m}`) }));
     }
   }
-  const plan = planInteractive(raw, { rootFile: path.resolve(input), loadSpec: readJson, warn: (m) => console.log(`warning: ${m}`) });
+  const plan = planInteractive(raw, { rootFile, loadSpec, warn: (m) => log(`warning: ${m}`) });
   const variants = plan.docs.flatMap((d) => d.variants);
   for (const v of variants) {
     v.render = {};
-    for (const st of styles) { const meta = []; v.render[st.id] = { meta, scene: specToScene(v.spec, meta, st) }; }
+    for (const st of styles) { const meta = []; v.render[st.id] = { meta, scene: specToScene(v.spec, meta, st, log) }; }
   }
   const rootBase = plan.docs[0].variants.find((v) => v.key === plan.docs[0].base);
   fs.writeFileSync(editable, JSON.stringify(rootBase.render[style.id].scene, null, 2));
-  console.log(`wrote ${editable}`);
+  log(`wrote ${editable}`);
 
   const b = await launchBrowser();
   try {
@@ -839,18 +899,19 @@ async function renderInteractive(input, opts) {
       carriers: svgs.slice(jobs.length),
     });
     fs.writeFileSync(out, html);
-    console.log(`wrote ${out} (${plan.docs.length} diagram${plan.docs.length > 1 ? "s" : ""}, ${variants.length} layout${variants.length > 1 ? "s" : ""} x ${styles.length} style${styles.length > 1 ? "s" : ""}, ${(html.length / 1024).toFixed(0)} KB)`);
-    if (html.length > 4 * 1024 * 1024) console.log("WARNING: file is over 4 MB - fewer --styles, fewer collapsible zones or smaller nested diagrams would help.");
-    const problems = await interactiveSelfTest(b, out, opts.shot);
+    log(`wrote ${out} (${plan.docs.length} diagram${plan.docs.length > 1 ? "s" : ""}, ${variants.length} layout${variants.length > 1 ? "s" : ""} x ${styles.length} style${styles.length > 1 ? "s" : ""}, ${(html.length / 1024).toFixed(0)} KB)`);
+    if (html.length > 4 * 1024 * 1024) log("WARNING: file is over 4 MB - fewer --styles, fewer collapsible zones or smaller nested diagrams would help.");
+    const problems = await interactiveSelfTest(b, out, opts.shot, log);
     const code = selfTestExitCode(problems, opts, process.env);
     if (problems.length) {
       if (code !== 0) {
-        console.log(`FAILED interactive self-test:\n  - ${problems.join("\n  - ")}`);
+        if (opts.noExitCode) die(`interactive self-test failed:\n  - ${problems.join("\n  - ")}`);
+        log(`FAILED interactive self-test:\n  - ${problems.join("\n  - ")}`);
         process.exitCode = code;
       } else {
-        console.log(`warning: interactive self-test:\n  - ${problems.join("\n  - ")}`);
+        log(`warning: interactive self-test:\n  - ${problems.join("\n  - ")}`);
       }
-    } else console.log("interactive self-test OK");
+    } else log("interactive self-test OK");
   } finally {
     await b.close();
   }
@@ -858,12 +919,12 @@ async function renderInteractive(input, opts) {
 }
 
 // Open the built HTML in headless Chrome and drive it like a user. Returns a list of problems.
-async function interactiveSelfTest(b, htmlPath, shot) {
+async function interactiveSelfTest(b, htmlPath, shot, log = console.log) {
   const problems = [];
   const wait = (ms) => new Promise((r) => setTimeout(r, ms));
   const page = await b.browser.newPage();
   const shotPath = (suffix) => (shot ? path.resolve(shot).replace(/\.png$/, `-${suffix}.png`) : null);
-  const snap = async (suffix) => { const p = shotPath(suffix); if (p) { await page.screenshot({ path: p }); console.log(`wrote ${p}`); } };
+  const snap = async (suffix) => { const p = shotPath(suffix); if (p) { await page.screenshot({ path: p }); log(`wrote ${p}`); } };
   const ev = (fn, ...a) => page.evaluate(fn, ...a);
   const scrollIntoView = async (el) => {
     try {
@@ -899,7 +960,7 @@ async function interactiveSelfTest(b, htmlPath, shot) {
 
     problems.push(...(await ev(() => window.__ix.checkAll())));
     const info = await ev(() => window.__ix.info());
-    if (shot) { await page.screenshot({ path: path.resolve(shot) }); console.log(`wrote ${path.resolve(shot)}`); }
+    if (shot) { await page.screenshot({ path: path.resolve(shot) }); log(`wrote ${path.resolve(shot)}`); }
 
     const ep = await ev(() => window.__ix.edgePoint());
     if (ep) {
@@ -1038,24 +1099,26 @@ async function interactiveSelfTest(b, htmlPath, shot) {
         if ((await ev(() => window.__ix.stack())) !== 1) problems.push("clicking the first contents entry did not return to the start");
       }
 
-      await page.click("#b-tour"); await wait(900);
-      if (!(await ev(() => window.__ix.info().story))) problems.push("Tour button did not start the tour");
-      let deepest = 1;
-      for (let i = 0; i < Math.min(info.storyLen - 1, 14); i++) {
-        await page.keyboard.press("ArrowRight"); await wait(850);
-        deepest = Math.max(deepest, await ev(() => window.__ix.stack()));
-      }
-      if (info.storyLen > 6 && deepest < 2) problems.push("the tour never moved into a nested diagram");
-      await snap("tour");
-      const before = (await ev(() => window.__ix.info())).k;
-      await page.keyboard.press("]"); await wait(900);
-      if (before < info.storyLen - 1 && (await ev(() => window.__ix.info())).k <= before) problems.push("skip-chapter (]) did not move the tour forward");
-      await page.keyboard.press("Escape"); await wait(300);
-      if (await ev(() => document.getElementById("stepbar").classList.contains("show"))) problems.push("Escape did not leave the tour");
-      const returnItem = await centre(firstItemSel, "first contents entry after tour");
-      if (!returnItem) problems.push("clicking the first contents entry after tour did not return to the start: element cannot be clicked");
-      else {
-        await page.mouse.click(returnItem.x, returnItem.y); await wait(1000);
+      if (info.storyLen > 0) {
+        await page.click("#b-tour"); await wait(900);
+        if (!(await ev(() => window.__ix.info().story))) problems.push("Tour button did not start the tour");
+        let deepest = 1;
+        for (let i = 0; i < Math.min(info.storyLen - 1, 14); i++) {
+          await page.keyboard.press("ArrowRight"); await wait(850);
+          deepest = Math.max(deepest, await ev(() => window.__ix.stack()));
+        }
+        if (info.storyLen > 6 && deepest < 2) problems.push("the tour never moved into a nested diagram");
+        await snap("tour");
+        const before = (await ev(() => window.__ix.info())).k;
+        await page.keyboard.press("]"); await wait(900);
+        if (before < info.storyLen - 1 && (await ev(() => window.__ix.info())).k <= before) problems.push("skip-chapter (]) did not move the tour forward");
+        await page.keyboard.press("Escape"); await wait(300);
+        if (await ev(() => document.getElementById("stepbar").classList.contains("show"))) problems.push("Escape did not leave the tour");
+        const returnItem = await centre(firstItemSel, "first contents entry after tour");
+        if (!returnItem) problems.push("clicking the first contents entry after tour did not return to the start: element cannot be clicked");
+        else {
+          await page.mouse.click(returnItem.x, returnItem.y); await wait(1000);
+        }
       }
     }
 
@@ -1161,14 +1224,14 @@ async function check(opts = {}) {
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "diagram-check-"));
   console.log(`chrome: ${findChrome() || "(none found)"}`);
   const mmd = path.join(tmp, "t.mmd");
-  fs.writeFileSync(mmd, "flowchart LR\n  A[Start] --> B{OK?}\n  B -->|yes| C[Done]\n");
+  fs.writeFileSync(mmd, "flowchart TB\n  A[Start] --> B{OK?}\n  B -->|yes| C[Done]\n");
   if (resolveMermaidCli()) {
     renderMermaid(mmd, { out: path.join(tmp, "t-mermaid.svg") });
   } else {
     console.log("info skipping static Mermaid render (@mermaid-js/mermaid-cli not installed)");
   }
   const spec = path.join(tmp, "t.json");
-  fs.writeFileSync(spec, JSON.stringify({ direction: "LR", nodes: [{ id: "a", label: "Start" }, { id: "b", label: "Done", color: "green" }], edges: [{ from: "a", to: "b", label: "go" }] }));
+  fs.writeFileSync(spec, JSON.stringify({ direction: "TB", nodes: [{ id: "a", label: "Start" }, { id: "b", label: "Done", color: "green" }], edges: [{ from: "a", to: "b", label: "go" }] }));
   await renderExcalidraw(spec, { out: path.join(tmp, "t-excalidraw.png") });
   await renderInteractive(spec, { out: path.join(tmp, "t-interactive.html"), strict: opts.strict });
   if (process.exitCode) die("interactive viewer self-test failed");
@@ -1184,7 +1247,7 @@ function doctor() {
   const major = Number(process.versions.node.split(".")[0]);
   line(major >= 20, `Node ${process.versions.node}`, "install Node 20 or newer from https://nodejs.org");
   const deps = ["puppeteer-core", "@excalidraw/utils", "@dagrejs/dagre"].every(hasPackage);
-  line(deps, "dependencies installed", "run: npm install --prefix tools");
+  line(deps, "dependencies installed", "run: node skills/diagramsmith/tools/setup.mjs (or npm install --prefix skills/diagramsmith/tools)");
   const mermaidCli = resolveMermaidCli();
   console.log(`info static Mermaid renderer (optional): ${mermaidCli ? "installed" : "not installed (npm i -g @mermaid-js/mermaid-cli)"}`);
   const chrome = findChrome();
@@ -1225,7 +1288,12 @@ function printSubcommandHelp(target) {
 async function main() {
   const [cmd, ...rest] = process.argv.slice(2);
   if (cmd === "--version" || cmd === "-v" || cmd === "version") {
-    console.log(require("../package.json").version);
+    console.log(require("./package.json").version);
+    return;
+  }
+  if (cmd === "mcp") {
+    const { startMcpServer } = await import("./mcp.mjs");
+    await startMcpServer();
     return;
   }
   const opts = parseArgs(rest);
@@ -1243,7 +1311,7 @@ async function main() {
 
   const input = cmd === "style" ? null : opts._[0];
   if (["mermaid", "excalidraw", "interactive", "presets", "check"].includes(cmd) && !hasPackage("puppeteer-core")) {
-    die("the dependencies are not installed yet.\n  run:  npm install --prefix tools\n  then: node tools/diagram.mjs doctor");
+    die("the dependencies are not installed yet.\n  run:  node skills/diagramsmith/tools/setup.mjs\n  then: node skills/diagramsmith/tools/diagram.mjs doctor");
   }
 
   let written;
@@ -1275,11 +1343,14 @@ function handleError(err) {
     } else {
       console.error(`diagramsmith: ${msg}`);
     }
+    if (err?.mermaidSource !== undefined) {
+      console.error(`\n\`\`\`mermaid\n${String(err.mermaidSource).trimEnd()}\n\`\`\``);
+    }
   }
-  process.exit(1);
+  process.exit(err?.exitCode || 1);
 }
 
-// npm installs the bin as a symlink on Linux/macOS (node_modules/.bin/diagramsmith -> tools/diagram.mjs): compare real paths.
+// npm installs the bin as a symlink on Linux/macOS (node_modules/.bin/diagramsmith -> skills/diagramsmith/tools/diagram.mjs): compare real paths.
 const realArgv1 = (() => {
   try {
     return fs.realpathSync(process.argv[1]);

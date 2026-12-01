@@ -5,13 +5,13 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 
-const CLI = path.resolve("tools/diagram.mjs");
+const CLI = path.resolve("skills/diagramsmith/tools/diagram.mjs");
 
 test("example: mermaid tools/examples/auth-flow.mmd -o out.svg writes an SVG", () => {
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "ds-ex-mermaid-"));
   const outSvg = path.join(tmp, "out.svg");
   try {
-    const r = spawnSync(process.execPath, [CLI, "mermaid", "tools/examples/auth-flow.mmd", "-o", outSvg], {
+    const r = spawnSync(process.execPath, [CLI, "mermaid", "skills/diagramsmith/tools/examples/auth-flow.mmd", "-o", outSvg], {
       encoding: "utf8"
     });
     assert.equal(r.status, 0, `mermaid failed: ${r.stderr}`);
@@ -28,7 +28,7 @@ test("example: excalidraw tools/examples/payments-detail.json -o out.png writes 
   const outPng = path.join(tmp, "out.png");
   const outExcal = path.join(tmp, "out.excalidraw");
   try {
-    const r = spawnSync(process.execPath, [CLI, "excalidraw", "tools/examples/payments-detail.json", "-o", outPng], {
+    const r = spawnSync(process.execPath, [CLI, "excalidraw", "skills/diagramsmith/tools/examples/payments-detail.json", "-o", outPng], {
       encoding: "utf8"
     });
     assert.equal(r.status, 0, `excalidraw failed: ${r.stderr}`);
@@ -51,7 +51,7 @@ test("example: interactive tools/examples/interactive-demo.json -o demo.html --s
   try {
     const r = spawnSync(
       process.execPath,
-      [CLI, "interactive", "tools/examples/interactive-demo.json", "-o", outHtml, "--styles", "all"],
+      [CLI, "interactive", "skills/diagramsmith/tools/examples/interactive-demo.json", "-o", outHtml, "--styles", "all"],
       { encoding: "utf8" }
     );
     assert.equal(r.status, 0, `interactive failed: ${r.stderr}\nstdout: ${r.stdout}`);

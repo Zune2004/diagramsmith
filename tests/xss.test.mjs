@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { planInteractive } from "../tools/interactive.mjs";
+import { planInteractive } from "../skills/diagramsmith/tools/interactive.mjs";
 
 test("interactive planner preserves and normalizes strings with hostile characters", () => {
   const hostileTitle = "<script>alert('xss')</script>";

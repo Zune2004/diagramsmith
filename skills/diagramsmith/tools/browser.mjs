@@ -4,7 +4,7 @@ import path from "node:path";
 
 export function findChrome() {
   const env = process.env.PUPPETEER_EXECUTABLE_PATH || process.env.CHROME_PATH;
-  if (env && fs.existsSync(env)) return env;
+  if (env) return fs.existsSync(env) ? env : undefined;
   const local = process.env.LOCALAPPDATA || "";
   const candidates = {
     win32: [

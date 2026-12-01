@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { planInteractive, MAX_CGROUPS } from "../tools/interactive.mjs";
+import { planInteractive, MAX_CGROUPS } from "../skills/diagramsmith/tools/interactive.mjs";
 
 test("planInteractive computes correct variant count for collapsible groups", () => {
   const spec = {

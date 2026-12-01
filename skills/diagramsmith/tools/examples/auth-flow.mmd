@@ -1,4 +1,4 @@
-flowchart LR
+flowchart TB
   user([User]) --> api[API Gateway]
   api --> auth{Token valid?}
   auth -->|yes| svc[Orders service] --> db[(Postgres)]

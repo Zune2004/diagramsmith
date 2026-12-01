@@ -1,6 +1,6 @@
 {
   "title": "Payments internals",
-  "direction": "LR",
+  "direction": "TB",
   "nodes": [
     {"id": "intent", "label": "Create intent", "color": "teal", "detail": "Creates a payment intent with an **idempotency key** (the order id)."},
     {"id": "sca", "label": "3-D Secure?", "shape": "diamond", "color": "orange"},

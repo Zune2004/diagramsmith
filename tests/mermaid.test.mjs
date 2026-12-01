@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { parseMermaid } from "../tools/mermaid.mjs";
+import { parseMermaid } from "../skills/diagramsmith/tools/mermaid.mjs";
 
 test("parseMermaid parses flowchart with various shapes and edge types", () => {
   const mmd = `

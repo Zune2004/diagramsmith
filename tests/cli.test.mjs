@@ -4,9 +4,9 @@ import { spawnSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { selfTestExitCode } from "../tools/diagram.mjs";
+import { selfTestExitCode } from "../skills/diagramsmith/tools/diagram.mjs";
 
-const CLI = path.resolve("tools/diagram.mjs");
+const CLI = path.resolve("skills/diagramsmith/tools/diagram.mjs");
 
 test("CLI doctor exits cleanly with code 0", () => {
   const r = spawnSync(process.execPath, [CLI, "doctor"], { encoding: "utf8" });

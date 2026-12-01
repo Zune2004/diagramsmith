@@ -1,18 +1,18 @@
 ---
 name: diagramsmith
-description: "Draw diagrams locally (Mermaid, Excalidraw-style, interactive HTML explorers, 7 style presets). Use PROACTIVELY whenever a picture explains better than prose: architecture overviews, pipelines, flows with branches, call sequences, state machines, ER diagrams and schemas, timelines, and plans - roughly 4+ interacting parts, or interactive explorable diagrams. Also when the user says diagram, flowchart, visualize, draw, map out, mermaid, or excalidraw. Skip for trivial or 2-3 step answers."
+description: "Draw diagrams locally (Mermaid, Excalidraw-style, interactive HTML explorers, 7 style presets). Use when a picture explains better than prose: architecture overviews, pipelines, flows with branches, call sequences, state machines, ER diagrams and schemas, timelines, and plans - roughly 4+ interacting parts, or interactive explorable diagrams. Also when the user says diagram, flowchart, visualize, draw, map out, mermaid, or excalidraw. Skip for trivial or 2-3 step answers."
 ---
 
 # diagramsmith - local Mermaid + Excalidraw-style diagrams
 
 You decide **when** a diagram helps, **which** tool fits, and **what** goes in it.
-The local tools only render. Everything runs offline: no web services, nothing uploaded.
+The local tools only render. Rendering is local: no account, no API key, no telemetry; your diagrams are not sent anywhere (the renderer starts a local 127.0.0.1 server only).
 
-Run `node <skill-dir>/../../tools/diagram.mjs`, where `<skill-dir>` is the folder this `SKILL.md` is in (use forward slashes in Bash).
-On first use, if `node tools/diagram.mjs doctor` (or `node <skill-dir>/../../tools/diagram.mjs doctor`) reports missing packages, run `npm install --prefix <repo>/tools` once (where `<repo>` is `<skill-dir>/../..`).
+Run `node <skill-dir>/tools/diagram.mjs`, where `<skill-dir>` is the folder this `SKILL.md` is in (use forward slashes in Bash).
+On first use, if `node <skill-dir>/tools/diagram.mjs doctor` reports missing packages, run `node <skill-dir>/tools/setup.mjs` once (it runs `npm install --prefix <skill-dir>/tools` while reusing your installed Chrome or Edge).
 
 ```text
-TOOL = <skill-dir>/../../tools/diagram.mjs
+TOOL = <skill-dir>/tools/diagram.mjs
 node $TOOL mermaid     <file.mmd>                  [-o out.svg|out.png] [--theme default|dark|forest|neutral] [--bg transparent] [--open]
 node $TOOL excalidraw  <spec.json|file.excalidraw> [-o out.svg|out.png] [--dark] [--bg transparent] [--scale 2] [--open]
 node $TOOL interactive <spec.json|.mmd>            [-o out.html] [--dark] [--styles all|a,b,c] [--shot preview.png] [--open]
@@ -44,11 +44,9 @@ Keep it to **≤ 15 nodes**. Split bigger systems into an overview plus one zoom
 If unsure: flowcharts in docs → Mermaid. Explanations in the conversation → Excalidraw-style (or interactive HTML if explorable).
 
 ## 3. Where files go
-**Always save in the relevant folder, never in a temp/scratchpad dir** (the user wants to find their diagrams later):
-- Default: `diagrams/` at the root of the project you're working in (git root, else the current directory), **even when the question is general and not about the project's code**. Use a descriptive kebab-case name: `diagrams/checkout-flow.mmd` + `.png`.
-- If the project already has a docs folder (`docs/`, `doc/`), or the diagram belongs to a specific doc/feature folder, use `docs/diagrams/` or that folder instead.
-- Only when the working directory is the home directory itself or a system/temp folder, use `~/diagrams/`.
-- Keep the editable source (`.mmd`, `.excalidraw`, spec `.json`) next to the image. Don't commit diagrams unless asked. Mention the folder in your reply.
+- **When the user asked for a diagram:** save in the relevant project folder (`diagrams/` at the root of the project you're working in — git root, else the current directory — or `docs/diagrams/` if the project already has a docs folder (`docs/`, `doc/`) or the diagram belongs to a specific doc/feature folder). Use a descriptive kebab-case name: `diagrams/checkout-flow.mmd` + `.png`. When the working directory is the home directory itself or a system/temp folder, use `~/diagrams/`.
+- **When the user did NOT ask for a diagram** (you drew one unprompted to clarify an answer): save to the OS temp folder (e.g. `$TMPDIR` / `%TEMP%`) and show the path, instead of writing `diagrams/` into their repo.
+- Keep the editable source (`.mmd`, `.excalidraw`, spec `.json`) next to the image. Don't commit diagrams unless asked. Mention the path in your reply.
 - For Markdown docs, also embed the Mermaid source in a ```` ```mermaid ```` block and link the SVG if needed.
 - If the repo root is published as-is (e.g. Netlify/GitHub Pages with no build step), say once that `diagrams/` will go live on the next deploy.
 
@@ -60,7 +58,7 @@ If unsure: flowcharts in docs → Mermaid. Explanations in the conversation → 
 3. If anything is off, adjust: change `direction`, reorder nodes/edges, shorten labels, split the diagram, add a group. Then re-render. One or two passes is normal.
 4. Tell the user the file path(s) and give a 1-2 line summary of what the diagram shows. If the diagram is the main deliverable, pass `--open` so it opens in their default viewer.
 
-If a render fails, run `node $TOOL check` or `node $TOOL doctor`. On first use, if `doctor` reports missing packages, run `npm install --prefix <repo>/tools` once. The renderers use the installed Chrome/Edge (override with `CHROME_PATH` or `PUPPETEER_EXECUTABLE_PATH`).
+If a render fails, run `node $TOOL check` or `node $TOOL doctor`. On first use, if `doctor` reports missing packages, run `node <skill-dir>/tools/setup.mjs` once. The renderers use the installed Chrome/Edge (override with `CHROME_PATH` or `PUPPETEER_EXECUTABLE_PATH`).
 
 ## 5. Mermaid authoring notes
 - Start with the diagram type: `flowchart LR|TD`, `sequenceDiagram`, `erDiagram`, `classDiagram`, `stateDiagram-v2`, `gantt`, `timeline`, `mindmap`.
@@ -109,7 +107,7 @@ Don't hand-write raw `.excalidraw` JSON. Write a small **spec.json**: the tool a
 - You can also re-render an existing `.excalidraw` file the user edited: `node $TOOL excalidraw file.excalidraw -o file.png`.
 
 ## 7. Styles: presets + customization
-Every Excalidraw-style render (static and interactive) and every Mermaid render has a **style**: a preset plus optional per-part overrides.
+Every Excalidraw-style render (static and interactive) and every Mermaid render has a **style**: a preset plus optional per-part overrides. Note: for Mermaid, a style preset changes Mermaid colours and fonts only, not the hand-drawn look (the hand-drawn look is the Excalidraw-style renderer).
 
 | preset | look |
 |---|---|
@@ -168,4 +166,4 @@ It writes `.html` plus an editable `.excalidraw`, then **self-tests the page in 
 - node: `tooltip` (short hover line), `detail` (longer panel text), `link` (`https://` URL button); edge: `detail`; group: `detail`; top level: `subtitle`
 - `detail`/step `text` support a small markdown subset: paragraphs, `- bullets`, `**bold**`, inline code in backticks, fenced code blocks, `[text](https://...)`. Everything is HTML-escaped; non-http(s) links are dropped.
 
-Example specs: `<skill-dir>/../../tools/examples/interactive-demo.json`, `<skill-dir>/../../tools/examples/payments-detail.json`, and `<skill-dir>/../../tools/examples/auth-flow.mmd`.
+Example specs: `<skill-dir>/tools/examples/interactive-demo.json`, `<skill-dir>/tools/examples/payments-detail.json`, and `<skill-dir>/tools/examples/auth-flow.mmd`.

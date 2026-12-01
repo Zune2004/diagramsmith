@@ -1,67 +1,154 @@
 # diagramsmith
 
-Draw diagrams locally from the terminal or through Claude Code: Mermaid flowcharts and state/sequence/ER diagrams, Excalidraw-style whiteboard diagrams with auto-layout, and self-contained interactive HTML explorers with 7 style presets.
-
-## What it produces
-
-Three ways to render a diagram from a small text or JSON spec:
-
-1. **Mermaid SVG or PNG** (`mermaid`) — turns a `.mmd` file (for example a login/checkout flowchart with decision diamonds and database cylinders) into a crisp vector SVG or scaled PNG for docs and READMEs.
-2. **Excalidraw-style diagram + editable source** (`excalidraw`) — auto-lays out a `spec.json` with Dagre into a hand-drawn whiteboard PNG/SVG alongside an editable `.excalidraw` file you can tweak by hand.
-3. **Interactive HTML explorer** (`interactive`) — bundles a multi-level checkout architecture into a single offline `.html` file with pan/zoom, minimap, search, connection tracing, collapsible zones, nested drill-down diagrams, a guided tour, presenter mode, and a live 7-style switcher.
+Draw diagrams locally from any agent CLI, MCP chat app, or your terminal: Mermaid flowcharts and state/sequence/ER diagrams, Excalidraw-style whiteboard diagrams with auto-layout, and self-contained interactive HTML explorers with 7 style presets.
 
 ## Requirements
 
 - **Node.js >= 20**
 - **Google Chrome** or **Microsoft Edge** (used locally in headless mode; override with `CHROME_PATH` or `PUPPETEER_EXECUTABLE_PATH`)
 
-## Installation
+On first run, `setup.mjs` installs a few hundred MB of npm packages (without downloading a browser, reusing your installed Chrome or Edge).
 
-### Option 1: Claude Code plugin
+## Pick your setup
+
+### 1. Any agent (`npx skills`)
+
+Works with Claude Code, Codex, Cursor, Gemini CLI, GitHub Copilot, OpenCode, Goose, Amp, and other Agent Skills clients:
+
+```bash
+npx skills add Zune2004/diagramsmith
+```
+
+On first use, if `doctor` reports missing packages, run the first-run setup once:
+
+```bash
+node <skill-dir>/tools/setup.mjs
+```
+
+### 2. Claude Code plugin
 
 ```text
 /plugin marketplace add Zune2004/diagramsmith
 /plugin install diagramsmith@diagramsmith
 ```
 
-On first use, if `doctor` reports missing npm packages, run `npm install --prefix <plugin-dir>/tools` once.
-
-### Option 2: Clone as a skill or standalone CLI
+On first use, run:
 
 ```bash
-git clone https://github.com/Zune2004/diagramsmith.git ~/.claude/skills/diagramsmith
-npm install --prefix ~/.claude/skills/diagramsmith/tools
+node <plugin-dir>/skills/diagramsmith/tools/setup.mjs
 ```
 
-(If you cloned into the current directory instead, run `npm install --prefix tools`.)
-
-Verify your setup:
+### 3. Gemini CLI extension
 
 ```bash
-node tools/diagram.mjs doctor
-node tools/diagram.mjs check
+gemini extensions install https://github.com/Zune2004/diagramsmith
 ```
 
-## Standalone CLI
+Gemini CLI auto-discovers `skills/*/SKILL.md`. On first use, run:
 
 ```bash
-node tools/diagram.mjs mermaid     tools/examples/auth-flow.mmd         -o auth-flow.svg
-node tools/diagram.mjs excalidraw  tools/examples/payments-detail.json  -o payments.png
-node tools/diagram.mjs interactive tools/examples/interactive-demo.json -o demo.html --styles all
-node tools/diagram.mjs presets     -o style-gallery.html
-node tools/diagram.mjs style       list
-node tools/diagram.mjs style       set blueprint
-node tools/diagram.mjs check
-node tools/diagram.mjs doctor
+node <extension-dir>/skills/diagramsmith/tools/setup.mjs
 ```
 
-Or via npm scripts from the repository root:
+### 4. Manual copy of `skills/diagramsmith`
+
+Copy the `skills/diagramsmith` folder into your client's skills folder:
+
+| Client | Skills folder |
+|---|---|
+| Claude Code | `~/.claude/skills` |
+| Codex | `~/.codex/skills` |
+| Cursor | `~/.cursor/skills` |
+| Gemini CLI | `~/.gemini/skills` |
+| GitHub Copilot | `~/.copilot/skills` |
+| OpenCode | `~/.config/opencode/skills` |
+
+Then run the first-run setup once:
 
 ```bash
+node <skills-folder>/diagramsmith/tools/setup.mjs
+```
+
+### 5. MCP for chat apps
+
+Run diagramsmith as a stdio MCP server with `"command": "npx"` and `"args": ["-y", "diagramsmith", "mcp"]`. Rendered files are written to `DIAGRAMSMITH_OUT` if set, or `~/diagrams` by default (`<home>/diagrams`). Available tools: `render_mermaid`, `render_diagram`, `render_interactive`, and `list_styles`.
+
+If you want to pre-install packages or check your browser beforehand, run `npx -y diagramsmith doctor` (or `node <package-dir>/skills/diagramsmith/tools/setup.mjs`).
+
+**Claude Desktop** (`claude_desktop_config.json`):
+
+```json
+{
+  "mcpServers": {
+    "diagramsmith": {
+      "command": "npx",
+      "args": ["-y", "diagramsmith", "mcp"]
+    }
+  }
+}
+```
+
+**Cursor** (`~/.cursor/mcp.json` or `.cursor/mcp.json`):
+
+```json
+{
+  "mcpServers": {
+    "diagramsmith": {
+      "command": "npx",
+      "args": ["-y", "diagramsmith", "mcp"]
+    }
+  }
+}
+```
+
+**VS Code** (`.vscode/mcp.json`):
+
+```json
+{
+  "servers": {
+    "diagramsmith": {
+      "command": "npx",
+      "args": ["-y", "diagramsmith", "mcp"]
+    }
+  }
+}
+```
+
+**Windsurf** (`~/.codeium/windsurf/mcp_config.json`):
+
+```json
+{
+  "mcpServers": {
+    "diagramsmith": {
+      "command": "npx",
+      "args": ["-y", "diagramsmith", "mcp"]
+    }
+  }
+}
+```
+
+### 6. No agent (terminal / `npx`)
+
+```bash
+npx diagramsmith mermaid     flow.mmd         -o flow.svg
+npx diagramsmith excalidraw  spec.json        -o diagram.png
+npx diagramsmith interactive spec.json        -o explorer.html --styles all
+npx diagramsmith presets     -o style-gallery.html
+npx diagramsmith style       list
+npx diagramsmith style       set blueprint
+npx diagramsmith check
+npx diagramsmith doctor
+```
+
+If you cloned the repository directly, run the first-run setup once and invoke the CLI or npm scripts:
+
+```bash
+node skills/diagramsmith/tools/setup.mjs
+node skills/diagramsmith/tools/diagram.mjs mermaid     skills/diagramsmith/tools/examples/auth-flow.mmd         -o auth-flow.svg
+node skills/diagramsmith/tools/diagram.mjs excalidraw  skills/diagramsmith/tools/examples/payments-detail.json  -o payments.png
+node skills/diagramsmith/tools/diagram.mjs interactive skills/diagramsmith/tools/examples/interactive-demo.json -o demo.html --styles all
 npm test
 npm run check
-npm run demo
-npm run gallery
 ```
 
 ## The 7 style presets
@@ -76,11 +163,13 @@ npm run gallery
 | `corporate` | Muted tones, thin sharp lines, roomy spacing |
 | `playful` | Chunky sketchy lines and bright colours on a warm page |
 
-Customize any part with `node tools/diagram.mjs style options` and `node tools/diagram.mjs style set <preset> [key=value ...] [--project]`, or pass `--preset <name>` on a single render.
+Note: for Mermaid, a style preset changes Mermaid colours and fonts only, not the hand-drawn look (the hand-drawn look is the Excalidraw-style renderer).
+
+Customize any part with `npx diagramsmith style options` and `npx diagramsmith style set <preset> [key=value ...] [--project]`, or pass `--preset <name>` on a single render.
 
 ## Privacy
 
-Everything runs locally on your machine — no web services, no telemetry, nothing is uploaded.
+Rendering is local: no account, no API key, no telemetry; your diagrams are not sent anywhere (the renderer starts a local `127.0.0.1` server only).
 
 ## License
 

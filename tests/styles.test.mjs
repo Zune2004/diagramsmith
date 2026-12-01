@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { resolveStyle } from "../tools/styles.mjs";
+import { resolveStyle } from "../skills/diagramsmith/tools/styles.mjs";
 
 test("resolveStyle defaults to sketch preset", () => {
   const style = resolveStyle({}, {});

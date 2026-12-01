@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { hoistFonts } from "../tools/fonts.mjs";
+import { hoistFonts } from "../skills/diagramsmith/tools/fonts.mjs";
 
 test("hoistFonts renames conflicting font families and hoists CSS", () => {
   const svg1 = `<svg><style class="style-fonts">@font-face { font-family: "Excalifont"; src: url("data:1"); }</style><text font-family="Excalifont">Hello</text></svg>`;

@@ -35,7 +35,13 @@ export function planInteractive(rootSpec, { rootFile, loadSpec, warn }) {
     const doc = { id, spec, parent, depth, title: oneLine(spec.title) || fallbackTitle || "Diagram", drills: Object.create(null) };
     docs.push(doc);
     doc.stepMs = Number(spec.stepMs) > 400 ? Number(spec.stepMs) : (parent ? docs.find((d) => d.id === parent.doc).stepMs : 3500);
-    const nodeIds = new Set((spec.nodes || []).map((n) => n.id));
+    const nodeIds = new Set();
+    for (const n of spec.nodes || []) {
+      if (nodeIds.has(n.id)) {
+        throw new Error(`duplicate node id "${n.id}"`);
+      }
+      nodeIds.add(n.id);
+    }
 
     // --- nested diagrams: node.drill = inline spec object, or a path to another spec.json
     for (const n of spec.nodes || []) {
