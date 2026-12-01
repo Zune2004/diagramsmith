@@ -99,7 +99,7 @@ test("Fix 1: package.json excludes skills/diagramsmith/tools/node_modules and no
 });
 
 test("Fix 3: blueprint and midnight Mermaid ER SVGs have dark row fills and >= 4.5 contrast on every attribute row", () => {
-  const erFile = path.join(ROOT, "_brief", "review", "er.mmd");
+  const erFile = path.join(ROOT, "tests", "fixtures", "er.mmd");
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "ds4-er-contrast-"));
   try {
     for (const preset of ["blueprint", "midnight"]) {
@@ -162,7 +162,7 @@ test("Fix 4: textSize counts CJK, Kana, Hangul, fullwidth, and emoji as wide (~2
     );
   }
 
-  const cjkSpec = JSON.parse(fs.readFileSync(path.join(ROOT, "_brief", "review", "cjk.json"), "utf8"));
+  const cjkSpec = JSON.parse(fs.readFileSync(path.join(ROOT, "tests", "fixtures", "cjk.json"), "utf8"));
   for (const preset of ["sketch", "clean", "blueprint", "mono"]) {
     const style = resolveStyle({}, { preset });
     const scene = diagramMod.specToScene(JSON.parse(JSON.stringify(cjkSpec)), undefined, style);

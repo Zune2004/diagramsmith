@@ -1,0 +1,1 @@
+{"direction":"LR","nodes":[{"id":"a","label":"注文サービス管理"},{"id":"b","label":"支付网关服务"},{"id":"c","label":"사용자 인증 서비스"}],"edges":[{"from":"a","to":"b"},{"from":"b","to":"c"}]}
