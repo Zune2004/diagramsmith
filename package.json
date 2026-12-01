@@ -1,11 +1,14 @@
 {
   "name": "diagramsmith",
-  "version": "0.2.2",
+  "version": "0.2.3",
   "private": false,
   "description": "Local Mermaid and Excalidraw-style diagram renderer with interactive HTML explorers and 7 style presets",
   "type": "module",
   "license": "MIT",
-  "repository": "https://github.com/Zune2004/diagramsmith",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Zune2004/diagramsmith.git"
+  },
   "bin": {
     "diagramsmith": "skills/diagramsmith/tools/diagram.mjs"
   },
@@ -33,5 +36,6 @@
     "check": "node skills/diagramsmith/tools/diagram.mjs check",
     "demo": "node skills/diagramsmith/tools/diagram.mjs interactive skills/diagramsmith/tools/examples/interactive-demo.json -o demo.html --styles all",
     "gallery": "node skills/diagramsmith/tools/diagram.mjs presets -o style-gallery.html"
-  }
+  },
+  "mcpName": "io.github.Zune2004/diagramsmith"
 }

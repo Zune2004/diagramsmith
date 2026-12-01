@@ -1,0 +1,45 @@
+{
+  "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+  "name": "io.github.Zune2004/diagramsmith",
+  "title": "diagramsmith",
+  "description": "Draw Mermaid, hand-drawn and interactive HTML diagrams locally. No account, no API key.",
+  "repository": {
+    "url": "https://github.com/Zune2004/diagramsmith",
+    "source": "github"
+  },
+  "websiteUrl": "https://github.com/Zune2004/diagramsmith",
+  "version": "0.2.3",
+  "packages": [
+    {
+      "registryType": "npm",
+      "registryBaseUrl": "https://registry.npmjs.org",
+      "identifier": "diagramsmith",
+      "version": "0.2.3",
+      "transport": {
+        "type": "stdio"
+      },
+      "packageArguments": [
+        {
+          "type": "positional",
+          "value": "mcp"
+        }
+      ],
+      "environmentVariables": [
+        {
+          "name": "DIAGRAMSMITH_OUT",
+          "description": "Folder where diagrams are written (default: ~/diagrams)",
+          "isRequired": false,
+          "format": "string",
+          "isSecret": false
+        },
+        {
+          "name": "CHROME_PATH",
+          "description": "Path to Chrome or Edge if it is not found automatically",
+          "isRequired": false,
+          "format": "string",
+          "isSecret": false
+        }
+      ]
+    }
+  ]
+}

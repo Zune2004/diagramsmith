@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.2.3 (2026-12-01)
+
+- Listed in the official MCP Registry as io.github.Zune2004/diagramsmith (server.json; mcpName in package.json).
+
 ## 0.2.2
 
 - **npm packaging & release:** exclude `skills/diagramsmith/tools/node_modules` from the published tarball, remove the root `SKILL.md` stub so `npx skills add` installs only `skills/diagramsmith/`, and use Node 24 (npm 11+) in `.github/workflows/release.yml` for npm trusted publishing.

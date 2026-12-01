@@ -20,7 +20,7 @@ test("plugin.json and marketplace.json parse and agree on name and version", () 
   const market = JSON.parse(fs.readFileSync(path.join(ROOT, ".claude-plugin", "marketplace.json"), "utf8"));
 
   assert.equal(plugin.name, "diagramsmith");
-  assert.equal(plugin.version, "0.2.2");
+  assert.equal(plugin.version, "0.2.3");
   assert.equal(market.name, "diagramsmith");
   assert.ok(Array.isArray(market.plugins) && market.plugins.length === 1);
   assert.equal(market.plugins[0].name, plugin.name);
@@ -84,7 +84,7 @@ test("tools/diagram.mjs imports none of the removed modules", () => {
   assert.deepEqual(bad, [], `Removed imports found in tools/diagram.mjs:\n${bad.join("\n")}`);
 });
 
-test("all package, plugin, gemini-extension versions agree on 0.2.2 and match --version", async () => {
+test("all package, plugin, gemini-extension versions agree on 0.2.3 and match --version", async () => {
   const { spawnSync } = await import("node:child_process");
   const rootPkg = JSON.parse(fs.readFileSync(path.join(ROOT, "package.json"), "utf8"));
   const toolsPkg = JSON.parse(fs.readFileSync(path.join(ROOT, "skills", "diagramsmith", "tools", "package.json"), "utf8"));
@@ -92,17 +92,17 @@ test("all package, plugin, gemini-extension versions agree on 0.2.2 and match --
   const market = JSON.parse(fs.readFileSync(path.join(ROOT, ".claude-plugin", "marketplace.json"), "utf8"));
   const gemini = JSON.parse(fs.readFileSync(path.join(ROOT, "gemini-extension.json"), "utf8"));
 
-  assert.equal(rootPkg.version, "0.2.2");
-  assert.equal(toolsPkg.version, "0.2.2");
-  assert.equal(plugin.version, "0.2.2");
-  assert.equal(market.plugins[0].version, "0.2.2");
-  assert.equal(gemini.version, "0.2.2");
+  assert.equal(rootPkg.version, "0.2.3");
+  assert.equal(toolsPkg.version, "0.2.3");
+  assert.equal(plugin.version, "0.2.3");
+  assert.equal(market.plugins[0].version, "0.2.3");
+  assert.equal(gemini.version, "0.2.3");
 
   const r = spawnSync(process.execPath, [path.join(ROOT, "skills", "diagramsmith", "tools", "diagram.mjs"), "--version"], {
     encoding: "utf8",
   });
   assert.equal(r.status, 0);
-  assert.equal(r.stdout.trim(), "0.2.2");
+  assert.equal(r.stdout.trim(), "0.2.3");
 });
 
 test("root package.json dependencies match skills/diagramsmith/tools/package.json and npm fields are valid", () => {
@@ -165,4 +165,14 @@ test("skill folder is self-contained: no ../ and every tools/ path exists", () =
     const full = path.join(skillDir, rel);
     assert.ok(fs.existsSync(full), `Referenced path does not exist inside skill folder: ${rel}`);
   }
+});
+
+test("server.json (MCP registry) matches package.json name and version", () => {
+  const pkg = JSON.parse(fs.readFileSync(path.join(ROOT, "package.json"), "utf8"));
+  const server = JSON.parse(fs.readFileSync(path.join(ROOT, "server.json"), "utf8"));
+  assert.equal(server.name, pkg.mcpName);
+  assert.equal(server.version, pkg.version);
+  assert.equal(server.packages[0].identifier, pkg.name);
+  assert.equal(server.packages[0].version, pkg.version);
+  assert.deepEqual(server.packages[0].packageArguments, [{ type: "positional", value: "mcp" }]);
 });
