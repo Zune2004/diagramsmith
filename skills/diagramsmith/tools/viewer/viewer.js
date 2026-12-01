@@ -20,7 +20,7 @@ async function loadPayload() {
   return JSON.parse(await new Response(new Blob([bytes]).stream().pipeThrough(new DecompressionStream("gzip"))).text());
 }
 const PAYLOAD = await loadPayload();
-const D = PAYLOAD.data, SV = PAYLOAD.svgs;
+const D = PAYLOAD.data, SV = PAYLOAD.svgs, EMBED = D.embed || null;
 const svgFrom = (docId, key) => { const t = document.createElement("template"); t.innerHTML = SV[`${docId}|${key}`]; return t.content.firstElementChild; };
 const SVGNS = "http://www.w3.org/2000/svg";
 const reduced = matchMedia("(prefers-reduced-motion: reduce)").matches;
@@ -1206,6 +1206,13 @@ if (D.styles.length > 1) {
   styleSel.value = curStyleId;
   styleSel.addEventListener("change", () => switchStyle(styleSel.value));
 }
+if (EMBED) {
+  $("#b-fullscreen").addEventListener("click", () => {
+    if (document.fullscreenElement) document.exitFullscreen?.().catch(() => {});
+    else document.documentElement.requestFullscreen?.().catch(() => {});
+  });
+  document.addEventListener("fullscreenchange", () => $("#b-fullscreen").setAttribute("aria-pressed", String(Boolean(document.fullscreenElement))));
+}
 $("#b-in").addEventListener("click", () => activeMain().zoomCenter(1.25));
 $("#b-out").addEventListener("click", () => activeMain().zoomCenter(0.8));
 $("#b-fit").addEventListener("click", () => activeMain().fit());
@@ -1253,9 +1260,10 @@ if (nested) {
   $("#b-toc").addEventListener("click", () => setToc(!rootEl.classList.contains("toc-open")));
   $("#toc-close").addEventListener("click", () => setToc(false));
   $("#toc-tour").addEventListener("click", () => { if (narrow()) setToc(false); storyStart(firstEntryOf(activeMain().docId)); });
-  // first visit on a roomy screen: open it, so it is obvious there is more than one diagram
+  // first visit on a roomy screen: open it, so it is obvious there is more than one diagram.
+  // Embedded pages never auto-open it: the site's own page already sets the context.
   const pref = store.get(tocKey);
-  setToc(pref ? pref === "1" : innerWidth > 1000, false);
+  setToc(EMBED ? false : pref ? pref === "1" : innerWidth > 1000, false);
   if (store.get(pulseKey)) rootEl.classList.add("no-pulse");
 }
 const helpEl = $("#help");
@@ -1454,6 +1462,26 @@ function applyUrlHash() {
   }
 }
 
+// ------------------------------------------------------------ embed options (view-time URL parameters)
+function applyToolbarMode(mode) {
+  if (mode !== "full" && mode !== "min" && mode !== "none") return;
+  rootEl.dataset.toolbar = mode;
+  $("#bar").hidden = mode === "none";
+}
+function applyEmbedOptions() {
+  if (!EMBED) return;
+  const q = new URLSearchParams(location.search);
+  applyToolbarMode(q.get("toolbar") || EMBED.toolbar || "min");       // bad values are ignored by applyToolbarMode
+  const theme = q.get("theme");
+  if (theme === "light" || theme === "dark") setTheme(theme, false);
+  if (EMBED.fullUrl) { const a = $("#b-fullview"); a.href = EMBED.fullUrl; a.hidden = false; }
+  if (rootEl.dataset.toolbar !== "none") $("#b-fullscreen").hidden = false;
+  if (q.get("tour") === "1") {
+    if (nested && D.story.length) storyStart(0);
+    else if (activeMain().doc.steps.length) stepsStart();
+  }
+}
+
 // ------------------------------------------------------------ boot
 function relayout() {
   document.documentElement.style.setProperty("--top", bar.getBoundingClientRect().bottom + 8 + "px");
@@ -1468,8 +1496,11 @@ function relayout() {
   new ResizeObserver(relayout).observe(bar);
   addEventListener("resize", relayout);
   relayout();
+  applyEmbedOptions();
   applyUrlHash();
   addEventListener("hashchange", applyUrlHash);
+  const outline = $("#ix-outline");
+  if (outline) outline.hidden = true;                                // stays in the DOM for crawlers, out of the way for readers
 }
 
 // ------------------------------------------------------------ test hooks (used by `diagram.mjs interactive` self-test)

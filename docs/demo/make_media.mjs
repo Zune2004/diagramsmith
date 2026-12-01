@@ -164,6 +164,16 @@ async function main() {
   const html = insideDocs(path.join(BUILD, "explorer.html"));
   runCli(["interactive", SPEC, "-o", html, "--styles", "all"]);
 
+  // 3b. the embed-ready page (one style, compact toolbar) and the loader, for the GitHub Pages demo
+  const embedDir = path.join(DOCS, "embed");
+  fs.mkdirSync(embedDir, { recursive: true });
+  const embedHtml = insideDocs(path.join(embedDir, "checkout.html"));
+  runCli(["interactive", SPEC, "-o", embedHtml, "--embed"]);
+  report(embedHtml);
+  const embedLoader = insideDocs(path.join(embedDir, "diagramsmith-embed.js"));
+  fs.copyFileSync(path.join(ROOT, "skills/diagramsmith/tools/embed/diagramsmith-embed.js"), embedLoader);
+  report(embedLoader);
+
   const puppeteer = (await import("puppeteer")).default;
   const browser = await puppeteer.launch({
     headless: true,

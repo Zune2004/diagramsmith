@@ -3,7 +3,8 @@
 //
 //   node diagram.mjs mermaid     <in.mmd>                  [-o out.svg|out.png] [--theme default|dark|forest|neutral] [--bg white|transparent] [--scale 2] [--preset <name>] [--open]
 //   node diagram.mjs excalidraw  <spec.json|.excalidraw> [-o out.svg|out.png] [--dark] [--bg white|transparent] [--scale 2] [--preset <name>] [--open]
-//   node diagram.mjs interactive <spec.json|.mmd>        [-o out.html] [--dark] [--styles all|a,b,c] [--shot preview.png] [--preset <name>] [--strict] [--json] [--open]
+//   node diagram.mjs interactive <spec.json|.mmd>        [-o out.html] [--dark] [--styles all|a,b,c] [--shot preview.png] [--preset <name>] [--embed [--toolbar full|min|none] [--full-url url] [--bg transparent]] [--strict] [--json] [--open]
+//   node diagram.mjs embed-script -o <dir>
 //   node diagram.mjs presets     [-o style-gallery.html] [--shot gallery.png] [--open]
 //   node diagram.mjs style       <list|options|show [preset]|set <preset> [key=value ...] [--project]|reset [--project]>
 //   node diagram.mjs check       [--strict]
@@ -28,7 +29,7 @@ import { PRESETS, OPTIONS, DENSITY, FONT_IDS, SAMPLE, PROJECT_CONFIG, resolveSty
 import { getRelativeLuminance, getContrastRatio } from "./color.mjs";
 
 const HEX_RE = /^#([0-9a-f]{3}|[0-9a-f]{6})$/i;
-const USAGE = "usage: diagramsmith <mermaid|excalidraw|interactive|presets|style|mcp|check|doctor> [input] [-o out.svg|.png|.html] [--open]";
+const USAGE = "usage: diagramsmith <mermaid|excalidraw|interactive|embed-script|presets|style|mcp|check|doctor> [input] [-o out.svg|.png|.html|dir] [--open]";
 
 const CLI_PATH = fileURLToPath(import.meta.url);
 const TOOLS = path.dirname(CLI_PATH);
@@ -147,6 +148,9 @@ function parseArgs(argv) {
     else if (a === "--shot") out.shot = argv[++i];
     else if (a === "--preset") out.preset = argv[++i];
     else if (a === "--styles") out.styles = argv[++i];
+    else if (a === "--embed") out.embed = true;
+    else if (a === "--toolbar") out.toolbar = argv[++i];
+    else if (a === "--full-url") out.fullUrl = argv[++i];
     else if (a === "--project") out.project = true;
     else if (a === "--dark") out.dark = true;
     else if (a === "--open") out.open = true;
@@ -881,6 +885,9 @@ export async function renderInteractive(input, opts = {}) {
   }
 
   // spec -> docs (root + nested drill diagrams) -> variants (collapsed-zone combinations) -> scenes
+  const embed = Boolean(opts.embed);
+  const toolbar = opts.toolbar || (embed ? "min" : "full");
+  if (!["full", "min", "none"].includes(toolbar)) die(`--toolbar must be full, min or none (got "${toolbar}")`);
   const style = resolveStyle(raw, { preset: opts.preset, startDir, warn: (m) => log(`warning: ${m}`) });
   log(`style: ${style.id} (${style.source})`);
   const styles = [style];
@@ -920,11 +927,15 @@ export async function renderInteractive(input, opts = {}) {
       colorOf: (st, n) => colorsOf(st, n),
       dark: defaultDark,
       carriers: svgs.slice(jobs.length),
+      embed,
+      toolbar,
+      fullUrl: opts.fullUrl || "",
+      bg: opts.bg || "",
     });
     fs.writeFileSync(out, html);
     log(`wrote ${out} (${plan.docs.length} diagram${plan.docs.length > 1 ? "s" : ""}, ${variants.length} layout${variants.length > 1 ? "s" : ""} x ${styles.length} style${styles.length > 1 ? "s" : ""}, ${(html.length / 1024).toFixed(0)} KB)`);
     if (html.length > 4 * 1024 * 1024) log("WARNING: file is over 4 MB - fewer --styles, fewer collapsible zones or smaller nested diagrams would help.");
-    const problems = await interactiveSelfTest(b, out, opts.shot, log);
+    const problems = await interactiveSelfTest(b, out, opts.shot, log, embed);
     const code = selfTestExitCode(problems, opts, process.env);
     if (problems.length) {
       if (code !== 0) {
@@ -942,7 +953,7 @@ export async function renderInteractive(input, opts = {}) {
 }
 
 // Open the built HTML in headless Chrome and drive it like a user. Returns a list of problems.
-async function interactiveSelfTest(b, htmlPath, shot, log = console.log) {
+async function interactiveSelfTest(b, htmlPath, shot, log = console.log, embed = false) {
   const problems = [];
   const wait = (ms) => new Promise((r) => setTimeout(r, ms));
   const page = await b.browser.newPage();
@@ -977,7 +988,8 @@ async function interactiveSelfTest(b, htmlPath, shot, log = console.log) {
     const errors = [];
     page.on("pageerror", (e) => errors.push(e.message));
     page.on("console", (m) => m.type() === "error" && errors.push(m.text()));
-    await page.goto(pathToFileURL(htmlPath).href);
+    // An embed page starts with a compact toolbar; the self-test needs every control, so ask for the full one.
+    await page.goto(pathToFileURL(htmlPath).href + (embed ? "?toolbar=full" : ""));
     await page.waitForFunction("window.__ix && window.__ix.ready", { timeout: 15000 }).catch(() => problems.push(`viewer did not start: ${errors.join("; ")}`));
     if (problems.length) return problems;
 
@@ -1204,6 +1216,18 @@ async function renderGallery(opts) {
   return out;
 }
 
+// Copy the embed loader into a folder, so a static site can serve it next to its diagram files.
+function copyEmbedScript(opts) {
+  if (!opts.out) die("embed-script needs an output folder: -o <dir>");
+  const src = path.join(TOOLS, "embed", "diagramsmith-embed.js");
+  const dir = path.resolve(opts.out);
+  ensureDir(dir);
+  const dest = path.join(dir, "diagramsmith-embed.js");
+  fs.copyFileSync(src, dest);
+  console.log(`wrote ${dest}`);
+  return dest;
+}
+
 function styleCommand(args, opts) {
   const [sub = "list", ...more] = args;
   const here = process.cwd();
@@ -1358,6 +1382,7 @@ async function main() {
   if (cmd === "mermaid") written = renderMermaid(input || die("missing input .mmd"), opts);
   else if (cmd === "excalidraw") written = await renderExcalidraw(input || die("missing input .json/.excalidraw"), opts);
   else if (cmd === "interactive") written = await renderInteractive(input || die("missing input spec.json"), opts);
+  else if (cmd === "embed-script") written = copyEmbedScript(opts);
   else if (cmd === "presets") written = await renderGallery(opts);
   else if (cmd === "style") styleCommand(opts._, opts);
   else if (cmd === "check") await check(opts);

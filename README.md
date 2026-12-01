@@ -2,7 +2,7 @@
 
 [![tests](https://github.com/Zune2004/diagramsmith/actions/workflows/tests.yml/badge.svg)](https://github.com/Zune2004/diagramsmith/actions/workflows/tests.yml)
 
-Draw Mermaid and Excalidraw-style diagrams locally, and explore them as a self-contained interactive page.
+Draw Mermaid and Excalidraw-style diagrams locally, and explore them as a self-contained interactive page. [Live demo](https://zune2004.github.io/diagramsmith/).
 
 ![diagramsmith demo: an interactive checkout diagram, hover, details panel, guided tour, nested payment diagram and two style switches](https://raw.githubusercontent.com/Zune2004/diagramsmith/main/docs/demo.gif)
 
@@ -186,6 +186,10 @@ node skills/diagramsmith/tools/diagram.mjs interactive skills/diagramsmith/tools
 - A request lifecycle or auth sequence, as a Mermaid block next to the code it describes.
 - Explaining a design to a person: an interactive page they can pan, search, click and present.
 - Diagrams in a README, issue or PR, where plain Mermaid renders without any tool.
+
+## Embed it on your site
+
+Build a compact page with `diagramsmith interactive map.json --embed -o static/map.html`, copy the loader with `diagramsmith embed-script -o static`, then add one `<script>` tag and one `<diagramsmith-explorer src="static/map.html">` element, or a plain `<iframe>`. The embed keeps one style, a minimal toolbar (fit, zoom, fullscreen, optional full view link), starts nothing on its own, and reads `?toolbar=`, `?theme=` and `?tour=1` at view time. It is a static file, so any static host can serve it; EMBED.md has recipes for GitHub Pages, Docusaurus, MkDocs and VitePress (not all tested in those tools). Recipes and limits are in [docs/EMBED.md](https://github.com/Zune2004/diagramsmith/blob/main/docs/EMBED.md); the live demo is <https://zune2004.github.io/diagramsmith/>.
 
 ## Built on
 

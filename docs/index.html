@@ -1,0 +1,61 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>diagramsmith: embed an interactive diagram anywhere</title>
+<meta name="description" content="Build one self-contained interactive architecture diagram and embed it on any static site.">
+<style>
+  :root { color-scheme: light dark; --ink: #1b1d21; --muted: #5b636f; --line: #dcdfe4; --accent: #3b5bdb; --bg: #ffffff; }
+  @media (prefers-color-scheme: dark) {
+    :root { --ink: #ececee; --muted: #9aa1ad; --line: #2e3138; --accent: #8da2fb; --bg: #121212; }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; padding: 32px 20px 64px; background: var(--bg); color: var(--ink);
+    font: 16px/1.55 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+  main { max-width: 960px; margin: 0 auto; }
+  h1 { margin: 0 0 6px; font-size: 34px; line-height: 1.15; }
+  .pitch { margin: 0 0 18px; font-size: 18px; color: var(--muted); }
+  nav { display: flex; flex-wrap: wrap; gap: 8px 18px; margin: 0 0 30px; }
+  a { color: var(--accent); }
+  nav a { font-weight: 600; text-decoration: none; }
+  nav a:hover { text-decoration: underline; }
+  section { margin: 0 0 34px; }
+  h2 { margin: 0 0 4px; font-size: 19px; }
+  .hint { margin: 0 0 10px; color: var(--muted); font-size: 14px; }
+  .fine { margin-top: 26px; color: var(--muted); font-size: 14px; }
+  code { padding: 1px 5px; border-radius: 5px; background: rgba(120, 130, 145, .16); font: 14px ui-monospace, Consolas, monospace; }
+</style>
+</head>
+<body>
+<main>
+  <h1>diagramsmith</h1>
+  <p class="pitch">Build one self-contained interactive architecture diagram, then embed it on any docs site or blog.</p>
+  <nav>
+    <a href="https://github.com/Zune2004/diagramsmith#install-the-skill">Install the skill</a>
+    <a href="https://www.npmjs.com/package/diagramsmith">npm package</a>
+    <a href="EMBED.md">Embed guide</a>
+    <a href="https://github.com/Zune2004/diagramsmith#how-it-compares">How it compares</a>
+  </nav>
+
+  <section>
+    <h2>Checkout platform</h2>
+    <p class="hint">The loader's compact toolbar: fit, zoom and fullscreen. Hover a box, or open the details panel.</p>
+    <diagramsmith-explorer src="embed/checkout.html" height="520" toolbar="min" theme="auto" title="Checkout platform explorer"></diagramsmith-explorer>
+  </section>
+
+  <section>
+    <h2>The same file with the tour</h2>
+    <p class="hint"><code>toolbar="none"</code> plus <code>tour</code>: no chrome at all, and the guided walk starts by itself.</p>
+    <diagramsmith-explorer src="embed/checkout.html" height="480" toolbar="none" tour="1" title="Checkout platform guided tour"></diagramsmith-explorer>
+  </section>
+
+  <p class="fine">
+    Both frames above are the same <code>embed/checkout.html</code> file, built with
+    <code>diagramsmith interactive map.json --embed</code> and placed by the 150-line loader.
+    Nothing is fetched from a CDN, a font host or an analytics service; this page works from a folder on disk too.
+  </p>
+</main>
+<script src="embed/diagramsmith-embed.js" defer></script>
+</body>
+</html>

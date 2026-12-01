@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="en" data-theme="light">
+<html lang="en" data-theme="light"{{HTML_ATTRS}}>
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -8,6 +8,7 @@
 <style>{{CSS}}</style>
 </head>
 <body>
+{{OUTLINE}}
 <header id="bar">
   <div class="brand">{{LOGO}}
     <button id="b-back" hidden title="Back to the parent diagram ( Esc )" aria-label="Back to the parent diagram">&lsaquo;</button>
@@ -28,6 +29,7 @@
     <span id="zoom" aria-hidden="true">100%</span>
     <button id="b-in" title="Zoom in ( + )" aria-label="Zoom in">+</button>
     <button id="b-fit" title="Fit to screen ( F )">Fit</button>
+    <a id="b-fullview" hidden target="_blank" rel="noopener noreferrer">Open full view</a>
     <button id="b-map" title="Minimap ( M )" aria-pressed="true">Map</button>
     <button id="b-theme" title="Light / dark ( D )">Theme</button>
     <details id="exp">

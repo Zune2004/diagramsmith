@@ -211,7 +211,10 @@ function variantSpec(spec, cgroups, collapsedIds) {
 
 // styles[0] is the one shown first; every other style is pre-rendered too, for the live Style menu.
 // Each variant carries `render[styleId] = { meta, scene, svg }` (filled in by the caller).
-export function buildInteractiveHtml({ plan, styles, colorOf, dark, carriers = [], theme = undefined }) {
+// `embed` turns the page into an embed-ready file: one style by default, no auto-open contents drawer,
+// a compact toolbar and a container-filling body. `outline` adds a plain, escapable HTML outline for
+// search engines and screen readers (removed from view, not the DOM, once the viewer starts).
+export function buildInteractiveHtml({ plan, styles, colorOf, dark, carriers = [], theme = undefined, embed = false, toolbar = "full", fullUrl = "", bg = "" }) {
   const order = [];                                     // every svg, in a fixed order, so fonts can be hoisted together
   for (const doc of plan.docs) for (const v of doc.variants) for (const st of styles) order.push(v.render[st.id]);
   const { svgs, css: fonts } = hoistFonts(order.map((r) => r.svg), carriers);
@@ -265,6 +268,9 @@ export function buildInteractiveHtml({ plan, styles, colorOf, dark, carriers = [
   if (theme !== undefined) {
     data.theme = theme;
   }
+  if (embed) {
+    data.embed = { toolbar, fullUrl: str(fullUrl) };
+  }
   // Everything big (SVGs + metadata) travels as one gzip blob: the page unpacks it at start-up. ~5x smaller than inline.
   const payload = zlib.gzipSync(Buffer.from(JSON.stringify({ data, svgs: svgMap })), { level: 9 }).toString("base64");
 
@@ -274,8 +280,52 @@ export function buildInteractiveHtml({ plan, styles, colorOf, dark, carriers = [
     JS: read("viewer.js"),
     FONTS: fonts,
     PAYLOAD: payload,
+    OUTLINE: buildOutline(plan),
+    HTML_ATTRS: embed ? ` data-embed="1" data-toolbar="${esc(toolbar)}"${bg === "transparent" ? ' data-bg="transparent"' : ""}` : "",
     LOGO: "",
   };
   // One pass, so inserted content (which may contain "{{") is never re-scanned.
-  return read("template.html").replace(/\{\{(TITLE|CSS|JS|FONTS|PAYLOAD|LOGO)\}\}/g, (_, k) => parts[k]);
+  return read("template.html").replace(/\{\{(TITLE|CSS|JS|FONTS|PAYLOAD|OUTLINE|HTML_ATTRS|LOGO)\}\}/g, (_, k) => parts[k]);
+}
+
+// A plain-text outline of everything the page shows: titles, nodes with their detail, edges, nested
+// diagrams as nested lists, and steps in order. Uncompressed and escaped, so crawlers and screen
+// readers get the content without running the viewer.
+function buildOutline(plan) {
+  const byId = new Map(plan.docs.map((d) => [d.id, d]));
+  const renderDoc = (doc) => {
+    const spec = doc.spec || {};
+    const labelOf = (id) => {
+      const n = (spec.nodes || []).find((x) => x.id === id);
+      return oneLine(n ? n.label ?? n.id : id);
+    };
+    const out = [`<section>`, `<h2>${esc(doc.title)}</h2>`];
+    if (spec.subtitle) out.push(`<p>${esc(oneLine(spec.subtitle))}</p>`);
+    out.push("<ul>");
+    for (const n of spec.nodes || []) {
+      const child = doc.drills[n.id];
+      out.push(
+        `<li><strong>${esc(oneLine(n.label ?? n.id))}</strong>` +
+          (n.detail ? `<span>${esc(str(n.detail))}</span>` : "") +
+          (child && byId.has(child) ? renderDoc(byId.get(child)) : "") +
+          "</li>"
+      );
+    }
+    out.push("</ul>");
+    if ((spec.edges || []).length) {
+      out.push("<ul>");
+      for (const e of spec.edges) {
+        out.push(`<li>${esc(labelOf(e.from))} -&gt; ${esc(labelOf(e.to))}${e.label ? ": " + esc(oneLine(e.label)) : ""}</li>`);
+      }
+      out.push("</ul>");
+    }
+    if (doc.steps.length) {
+      out.push("<ol>");
+      for (const s of doc.steps) out.push(`<li><strong>${esc(s.title)}</strong>${s.text ? " " + esc(str(s.text)) : ""}</li>`);
+      out.push("</ol>");
+    }
+    out.push("</section>");
+    return out.join("\n");
+  };
+  return ["<section id=\"ix-outline\" class=\"visually-hidden\" aria-label=\"Page text outline\">", `<h1>${esc(oneLine(plan.docs[0].title))}</h1>`, renderDoc(plan.docs[0]), "</section>"].join("\n");
 }

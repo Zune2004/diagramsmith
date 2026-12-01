@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.4.0 (2026-12-01)
+
+- **Embed mode for `interactive`:** `--embed` builds a compact, embed-ready page with one style, no auto-opened Contents drawer, a body that fills its container, `--toolbar full|min|none` (default `min`: fit, zoom, fullscreen and an optional "Open full view" link), `--full-url <url>` and `--bg transparent`. View-time URL parameters override it: `?toolbar=`, `?theme=`, `?tour=1` (invalid values are ignored). The CLI prints the output size.
+- **Loader:** `skills/diagramsmith/tools/embed/diagramsmith-embed.js` is a 150-line, dependency-free custom element `<diagramsmith-explorer src height toolbar theme title tour>` that renders a sandboxed, lazy-loaded iframe (no `allow-same-origin`), a visible title, a fullscreen button, a responsive 16:10 frame and a `<noscript>` link fallback. `diagramsmith embed-script -o <dir>` copies it next to your files.
+- **Readable outline:** every page now ships a plain, uncompressed HTML outline (titles, node labels and details, edges, nested diagrams as nested lists, steps in order), visually hidden and removed from view but not the DOM once the explorer starts, so search engines and screen readers can read it. All text is escaped.
+- **Docs and live demo:** `docs/EMBED.md` (build, loader and iframe snippets, GitHub Pages, Docusaurus, MkDocs and VitePress recipes) plus a GitHub Pages landing page in `docs/index.html` that embeds `docs/embed/checkout.html` twice; `docs/demo/make_media.mjs` now also writes the embed page and its loader copy.
+- **Touch:** pointer/touch handling (one-finger pan, two-finger pinch) is now covered by a test.
+- **Version bumped to 0.4.0.**
+
 ## 0.3.0 (2026-12-01)
 
 - **MCP Apps interactive explorer (`io.modelcontextprotocol/ui`):** `diagramsmith mcp` now advertises the `resources` capability and the `io.modelcontextprotocol/ui` extension (`text/html;profile=mcp-app`), negotiates UI capability with MCP clients, serves the self-contained `ui://diagramsmith/explorer` shell via `resources/list` and `resources/read` with strict zero-external-domain CSP and permissions `_meta`, attaches `_meta.ui.resourceUri` to `render_interactive`, and returns gzip-packed HTML in `structuredContent` (falling back to file path + message when over 5 MB).
