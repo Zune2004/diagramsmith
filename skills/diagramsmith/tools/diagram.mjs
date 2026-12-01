@@ -23,7 +23,7 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import { createRequire } from "node:module";
 import { buildInteractiveHtml, planInteractive } from "./interactive.mjs";
 import { parseMermaid } from "./mermaid.mjs";
-import { findChrome } from "./browser.mjs";
+import { findChrome, launchArgs } from "./browser.mjs";
 import { PRESETS, OPTIONS, DENSITY, FONT_IDS, SAMPLE, PROJECT_CONFIG, resolveStyle, userConfigPath, buildGalleryHtml } from "./styles.mjs";
 import { getRelativeLuminance, getContrastRatio } from "./color.mjs";
 
@@ -200,7 +200,7 @@ export function renderMermaid(input, opts = {}) {
   const style = resolveStyle({}, { preset: opts.preset, startDir: opts.startDir || path.dirname(path.resolve(input)) });
   const mcfg = path.join(os.tmpdir(), `diagram-mermaid-${process.pid}-${Date.now()}.json`);
   try {
-    fs.writeFileSync(cfg, JSON.stringify({ headless: true, executablePath: chrome, args: ["--no-sandbox"] }));
+    fs.writeFileSync(cfg, JSON.stringify({ headless: true, executablePath: chrome, args: launchArgs() }));
     fs.writeFileSync(mcfg, JSON.stringify(buildMermaidConfig(style, opts)));
     const args = [cli, "-i", path.resolve(input), "-o", out, "-p", cfg, "-c", mcfg, "-q", "-b", opts.bg || style.canvas];
     if (out.endsWith(".png")) args.push("-s", String(opts.scale || 2));
@@ -719,7 +719,7 @@ async function launchBrowser() {
   const chrome = findChrome();
   if (!chrome) die("no Chrome or Edge found to draw with: install Google Chrome or Microsoft Edge, or set CHROME_PATH");
   const server = await serveTools();
-  const browser = await puppeteer.launch({ headless: true, executablePath: chrome, args: ["--no-sandbox"] });
+  const browser = await puppeteer.launch({ headless: true, executablePath: chrome, args: launchArgs() });
   return { browser, async close() { await browser.close(); server.closeAllConnections?.(); server.close(); }, url: `http://127.0.0.1:${server.address().port}/` };
 }
 

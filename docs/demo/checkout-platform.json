@@ -1,0 +1,80 @@
+{
+  "title": "Checkout platform",
+  "subtitle": "Ten services, two zones, one payment service you can open",
+  "direction": "TB",
+  "nodes": [
+    {"id": "storefront", "label": "Web storefront", "color": "blue",
+     "detail": "The customer's browser. Sends the cart and the payment method to the API."},
+    {"id": "gateway", "label": "API gateway", "color": "violet",
+     "detail": "Checks the session token and routes every request to one service."},
+    {"id": "cart", "label": "Cart service", "color": "blue",
+     "detail": "Reads the saved cart and recalculates prices and tax."},
+    {"id": "checkout", "label": "Checkout\norchestrator", "color": "violet",
+     "detail": "Runs the steps of one order: reserve stock, authorize payment, save the order."},
+    {"id": "payment", "label": "Payment service", "color": "teal",
+     "detail": "Talks to the card processor. Open the badge to see what happens inside.",
+     "drill": {
+       "title": "Payment service internals",
+       "direction": "TB",
+       "nodes": [
+         {"id": "intent", "label": "Create intent", "color": "teal",
+          "detail": "Creates a payment intent with the order id as the idempotency key."},
+         {"id": "risk", "label": "Risk check", "shape": "diamond", "color": "orange",
+          "detail": "Blocks card testing and mismatched billing countries."},
+         {"id": "threeds", "label": "3-D Secure?", "shape": "diamond", "color": "orange",
+          "detail": "The bank may ask the customer to confirm in their banking app."},
+         {"id": "capture", "label": "Capture", "color": "green",
+          "detail": "Takes the money once the bank approves the charge."},
+         {"id": "webhook", "label": "Webhook", "color": "violet",
+          "detail": "The processor confirms the final state asynchronously."}
+       ],
+       "edges": [
+         {"from": "intent", "to": "risk"},
+         {"from": "risk", "to": "threeds", "label": "pass"},
+         {"from": "threeds", "to": "capture", "label": "approved"},
+         {"from": "capture", "to": "webhook", "label": "confirm", "style": "dashed"}
+       ]
+     }},
+    {"id": "inventory", "label": "Inventory", "color": "green",
+     "detail": "Reserves the items for fifteen minutes while the payment runs."},
+    {"id": "orders", "label": "Orders DB", "shape": "ellipse", "color": "green",
+     "detail": "Stores the order and a pending payment row in one transaction."},
+    {"id": "queue", "label": "Event bus", "color": "yellow",
+     "detail": "Carries the order-created event after the transaction commits."},
+    {"id": "worker", "label": "Fulfilment worker", "color": "pink",
+     "detail": "Picks stock, books the courier and retries on failure."},
+    {"id": "email", "label": "Email", "shape": "ellipse", "color": "gray",
+     "detail": "Sends the receipt and the tracking link."}
+  ],
+  "edges": [
+    {"from": "storefront", "to": "gateway", "label": "HTTPS"},
+    {"from": "gateway", "to": "cart", "label": "load cart"},
+    {"from": "gateway", "to": "checkout", "label": "checkout"},
+    {"from": "checkout", "to": "payment", "label": "authorize"},
+    {"from": "checkout", "to": "inventory", "label": "reserve"},
+    {"from": "checkout", "to": "orders", "label": "save"},
+    {"from": "orders", "to": "queue", "label": "outbox"},
+    {"from": "queue", "to": "worker", "label": "fulfil"},
+    {"from": "worker", "to": "email", "label": "receipt"}
+  ],
+  "groups": [
+    {"id": "edge", "label": "Edge zone", "nodes": ["storefront", "gateway", "cart"], "color": "blue",
+     "detail": "Customer-facing requests and the first hop inside the network."},
+    {"id": "services", "label": "Application zone", "nodes": ["checkout", "payment", "inventory", "orders", "queue", "worker"], "color": "violet",
+     "detail": "Private services. Only the gateway can reach them."}
+  ],
+  "steps": [
+    {"title": "The customer pays", "text": "The **web storefront** posts the cart and the card token to the API.",
+     "nodes": ["storefront", "gateway"], "edges": [["storefront", "gateway"]]},
+    {"title": "Load the cart", "text": "The gateway verifies the session and asks the **cart service** for the current prices.",
+     "nodes": ["gateway", "cart"], "edges": [["gateway", "cart"]]},
+    {"title": "Start the order", "text": "Checkout takes over and reserves stock for fifteen minutes.",
+     "nodes": ["checkout", "inventory"], "edges": [["gateway", "checkout"], ["checkout", "inventory"]]},
+    {"title": "Authorize the card", "text": "The payment service creates an intent, checks risk and captures the charge.",
+     "nodes": ["payment"], "edges": [["checkout", "payment"]], "dive": ["payment"]},
+    {"title": "Save and announce", "text": "The order row and the payment row commit together; the event bus carries the news.",
+     "nodes": ["orders", "queue"], "edges": [["checkout", "orders"], ["orders", "queue"]]},
+    {"title": "Fulfil later", "text": "A worker picks the stock, books the courier and emails the receipt.",
+     "nodes": ["worker", "email"], "edges": [["queue", "worker"], ["worker", "email"]]}
+  ]
+}

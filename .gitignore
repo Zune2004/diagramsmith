@@ -9,3 +9,5 @@ diagrams/
 !skills/diagramsmith/tools/examples/*.svg
 !docs/*.png
 !docs/*.svg
+!docs/images/*.png
+docs/demo/build/

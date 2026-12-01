@@ -23,3 +23,8 @@ export function findChrome() {
   }[process.platform] || [];
   return candidates.find((p) => p && fs.existsSync(p)); // undefined -> callers say how to install a browser
 }
+
+// Chrome refuses to start sandboxed as root and in Linux CI containers (GitHub Actions); keep the sandbox everywhere else.
+export function launchArgs(env = process.env, platform = process.platform, uid = process.getuid?.()) {
+  return platform === "linux" && (env?.CI || uid === 0) ? ["--no-sandbox"] : [];
+}

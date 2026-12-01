@@ -1,0 +1,28 @@
+# One-time setup on npmjs.com: package settings > Trusted publishing > GitHub Actions, repo Zune2004/diagramsmith, workflow release.yml.
+name: release
+
+on:
+  release:
+    types: [published]
+
+permissions:
+  contents: read
+  id-token: write
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          registry-url: https://registry.npmjs.org
+      - name: Install renderer dependencies
+        run: npm ci --prefix skills/diagramsmith/tools
+      - name: Tests
+        run: node --test --test-concurrency=4 tests/*.test.mjs
+      - name: Renderer self-test
+        run: node skills/diagramsmith/tools/diagram.mjs check
+      - name: Publish to npm
+        run: npm publish --provenance --access public

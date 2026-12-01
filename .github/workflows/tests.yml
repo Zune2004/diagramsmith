@@ -1,0 +1,27 @@
+name: tests
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        node: [20, 22]
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: ${{ matrix.node }}
+      - name: Install renderer dependencies
+        run: npm ci --prefix skills/diagramsmith/tools
+      - name: Tests
+        run: node --test --test-concurrency=4 tests/*.test.mjs
+      - name: Renderer self-test
+        run: node skills/diagramsmith/tools/diagram.mjs check

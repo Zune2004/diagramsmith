@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.2.1
+
+- **README with real output:** a recorded demo GIF and a gallery of the checkout example in three presets, the Mermaid sequence and the interactive explorer. Images use absolute URLs so they also show on npmjs.com.
+- **`docs/demo/make_media.mjs`:** one script regenerates every image and the GIF (puppeteer + ffmpeg), with a realistic checkout platform spec and an OAuth sequence.
+- **CI and release workflows:** tests on Node 20 and 22 for every push and pull request, and npm trusted publishing on a published release. Chrome gets `--no-sandbox` only on Linux CI.
+- **Version bumped to 0.2.1.**
+
 ## 0.2.0
 
 - **Self-contained skill folder:** moved renderer tools and examples into `skills/diagramsmith/tools/` so `npx skills add` and manual skill copies work standalone.

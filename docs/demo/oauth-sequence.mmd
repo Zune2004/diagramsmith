@@ -1,0 +1,20 @@
+sequenceDiagram
+  autonumber
+  participant U as User
+  participant App as Web app
+  participant Auth as Auth server
+  participant API as API
+  participant DB as Database
+
+  U->>App: Click "Sign in with GitHub"
+  App->>Auth: GET /authorize (client_id, PKCE challenge)
+  Auth->>U: GitHub login and consent
+  U->>Auth: Approve
+  Auth->>App: Redirect with one-time code
+  App->>Auth: POST /token (code, PKCE verifier)
+  Auth->>App: Access token + refresh token
+  App->>API: GET /me (Bearer token)
+  API->>Auth: Verify token signature
+  Auth->>API: Valid, scopes: read
+  API->>DB: Load the user record
+  API->>App: 200 user profile
