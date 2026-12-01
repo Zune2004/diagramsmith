@@ -185,11 +185,44 @@ node skills/diagramsmith/tools/diagram.mjs interactive skills/diagramsmith/tools
 - Explaining a design to a person: an interactive page they can pan, search, click and present.
 - Diagrams in a README, issue or PR, where plain Mermaid renders without any tool.
 
-## When to use something else
+## Built on
 
-- **Plain Mermaid code blocks** render natively on GitHub, GitLab and many editors. If that is all you need, you need no tool.
-- **Live hand-editing on a canvas**: use [Excalidraw](https://excalidraw.com/) itself, or its MCP server, when you want to draw with a mouse rather than describe the diagram.
-- **Pixel-precise diagrams** with fixed positions and connectors: [draw.io](https://www.drawio.com/).
+diagramsmith does not draw anything itself. It gives agents a spec and a workflow, then hands the drawing to proven open-source parts. Credit where it is due:
+
+- [Mermaid](https://mermaid.js.org/) and [mermaid-cli](https://github.com/mermaid-js/mermaid-cli) render the Mermaid diagrams.
+- [Excalidraw](https://github.com/excalidraw/excalidraw) (`@excalidraw/utils`) draws the hand-drawn look and the editable `.excalidraw` files.
+- [dagre](https://github.com/dagrejs/dagre) lays out the boxes and arrows.
+- [Puppeteer](https://pptr.dev/) drives your own Chrome or Edge to render.
+
+What diagramsmith adds: the JSON spec the agent writes, the 7 style presets, the interactive explorer page (nested diagrams, tour, presenter mode, style switch), and the skill, plugin and MCP packaging. Licences are in [THIRD_PARTY.md](THIRD_PARTY.md).
+
+## How it compares
+
+There are many good diagram tools for agents, and several are more popular than this one. The comparison below is honest as of December 2026. If one of these fits you better, use it.
+
+| If you want | Use | Why |
+|---|---|---|
+| Diagrams inside a chat, made without asking | Claude, ChatGPT or Gemini directly | They now draw inline visuals on their own. |
+| Polished HTML explainers, many diagram types, code analysis, video tours | [Archify](https://github.com/tt-a1i/archify) | Larger and far more popular; no npm install. |
+| Formal architecture models with C4 levels | [LikeC4](https://likec4.dev/) | A real modelling language, with drill-down and walkthroughs. |
+| Precise, editable diagrams | [draw.io MCP](https://github.com/jgraph/drawio-mcp) | Full editor, also inline in chat. |
+| Drawing together on a live canvas | [Excalidraw](https://excalidraw.com/) or [tldraw](https://www.tldraw.com/) | Real canvases you edit by hand. |
+| Static Mermaid images without a browser | [beautiful-mermaid](https://github.com/lukilabs/beautiful-mermaid) | No Chrome needed. |
+| A Mermaid block in a README | Nothing | GitHub renders Mermaid natively. |
+
+**Where diagramsmith is different:**
+- one offline HTML file that holds the overview **and** the nested diagrams inside it;
+- a hand-drawn look you can switch between 7 styles live;
+- export to an editable `.excalidraw`;
+- no account, no API key, no network calls.
+
+**Where it is weaker:**
+- it needs Chrome or Edge and a few hundred MB of packages;
+- the explorer works for box-and-arrow diagrams, while sequence, ER and state diagrams stay plain Mermaid;
+- it does not read your code by itself;
+- layout is dagre only.
+
+These are the next things to fix. [Issues](https://github.com/Zune2004/diagramsmith/issues) are welcome.
 
 ## Commands and exit codes
 
