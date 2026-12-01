@@ -63,6 +63,7 @@ export const PRESETS = {
     mermaid: {
       theme: "base",
       vars: {
+        darkMode: true,
         background: "#0b2545",
         primaryColor: "#134074",
         primaryTextColor: "#e8f1ff",
@@ -74,6 +75,8 @@ export const PRESETS = {
         nodeTextColor: "#e8f1ff",
         mainBkg: "#134074",
         nodeBorder: "#8ecae6",
+        rowOdd: "#134074",
+        rowEven: "#1d3557",
         attributeBackgroundColorOdd: "#134074",
         attributeBackgroundColorEven: "#1d3557",
         fontFamily: "Consolas, monospace",
@@ -92,6 +95,7 @@ export const PRESETS = {
     mermaid: {
       theme: "dark",
       vars: {
+        darkMode: true,
         background: "#0f1115",
         primaryColor: "#1d2129",
         primaryTextColor: "#e6e8ee",
@@ -103,6 +107,8 @@ export const PRESETS = {
         nodeTextColor: "#e6e8ee",
         mainBkg: "#1d2129",
         nodeBorder: "#4cc9f0",
+        rowOdd: "#161b22",
+        rowEven: "#1d2129",
         attributeBackgroundColorOdd: "#161b22",
         attributeBackgroundColorEven: "#1d2129",
       },

@@ -256,7 +256,7 @@ export async function startMcpServer() {
           result: {
             protocolVersion: PROTOCOL_VERSION,
             capabilities: { tools: {} },
-            serverInfo: { name: "diagramsmith", version: pkg.version || "0.2.1" },
+            serverInfo: { name: "diagramsmith", version: pkg.version || "0.2.2" },
           },
         });
       }

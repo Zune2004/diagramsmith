@@ -110,6 +110,13 @@ test("CI and release workflows contain the required setup and commands", () => {
     assert.ok(release.includes(expected), `release.yml is missing: ${expected}`);
   }
 
+  const nodeVerMatch = release.match(/node-version:\s*(\d+)/);
+  const upgradesNpm = /npm install -g npm@\^?11\.5\.1|npm install -g npm@>=11\.5\.1/.test(release);
+  assert.ok(
+    (nodeVerMatch && Number(nodeVerMatch[1]) >= 24) || upgradesNpm,
+    "release.yml must use node-version >= 24 (npm 11+) or upgrade npm to >= 11.5.1 for trusted publishing"
+  );
+
   for (const [name, text] of [["tests.yml", tests], ["release.yml", release]]) {
     assert.equal(text.includes("\t"), false, `${name} must use spaces, not tabs`);
     assert.match(text, /^name: \S+/m);

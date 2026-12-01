@@ -35,7 +35,7 @@ The interactive and exported diagrams embed subsetted web fonts to maintain visu
 1. **Excalifont**
    - Typeface used in the `sketch` and `mono` presets.
    - Source: Excalidraw project.
-   - License: SIL Open Font License 1.1 / MIT.
+   - License: SIL Open Font License 1.1.
 
 2. **Nunito**
    - Typeface used in the `clean`, `midnight`, and `corporate` presets.

@@ -1,6 +1,6 @@
 {
   "name": "diagramsmith",
-  "version": "0.2.1",
+  "version": "0.2.2",
   "private": false,
   "description": "Local Mermaid and Excalidraw-style diagram renderer with interactive HTML explorers and 7 style presets",
   "type": "module",
@@ -11,9 +11,9 @@
   },
   "files": [
     "skills/",
+    "!skills/diagramsmith/tools/node_modules",
     ".claude-plugin/",
     "gemini-extension.json",
-    "SKILL.md",
     "README.md",
     "LICENSE",
     "THIRD_PARTY.md",

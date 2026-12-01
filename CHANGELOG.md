@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.2.2
+
+- **npm packaging & release:** exclude `skills/diagramsmith/tools/node_modules` from the published tarball, remove the root `SKILL.md` stub so `npx skills add` installs only `skills/diagramsmith/`, and use Node 24 (npm 11+) in `.github/workflows/release.yml` for npm trusted publishing.
+- **Blueprint & midnight Mermaid ER diagrams:** set `darkMode: true`, `rowOdd`, and `rowEven` in `blueprint` and `midnight` Mermaid `themeVariables` so ER entity attribute rows stay dark with readable light text in Mermaid 12.2.0.
+- **Wide / CJK text sizing:** count CJK Unified Ideographs, Hiragana/Katakana, Hangul, full-width forms, and emoji as wide (~2x Latin lowercase width) in `textSize()` so boxes fit multi-byte labels cleanly.
+- **`doctor` and `setup.mjs` diagnostics:** print the real resolved `setup.mjs` path regardless of install layout, replace the broken `npm i -g @mermaid-js/mermaid-cli` suggestion with the local setup path, stop claiming `setup.mjs` downloads a ~150 MB Chromium when `.puppeteerrc.cjs` skips browser downloads, hide `Try: npm run demo` outside the repo clone, and name invalid `CHROME_PATH` / `PUPPETEER_EXECUTABLE_PATH` values in errors.
+- **Third-party notices:** clarify Excalifont's license as SIL Open Font License 1.1 in `THIRD_PARTY.md`.
+
 ## 0.2.1
 
 - **README with real output:** a recorded demo GIF and a gallery of the checkout example in three presets, the Mermaid sequence and the interactive explorer. Images use absolute URLs so they also show on npmjs.com.
@@ -16,7 +24,7 @@
   - Top-down default on shipped examples and `check` sample so they render without wide-aspect warnings.
   - Reject duplicate node IDs in specs with a clear error and non-zero exit (and `isError` in MCP).
   - Catch oversized PNG canvas export failures with an actionable message (`-o file.svg`, lower `--scale`, or split the diagram).
-  - Fixed `blueprint` and `midnight` Mermaid ER diagram theme variables so attribute rows and text keep high contrast.
+  - Set `attributeBackgroundColorOdd` and `attributeBackgroundColorEven` on `blueprint` and `midnight` Mermaid presets (note: Mermaid 12's ER renderer instead reads `rowOdd` and `rowEven`, which is fixed in 0.2.2).
   - Strict `CHROME_PATH` handling in `browser.mjs`, and graceful Mermaid fallback printing a fenced ```` ```mermaid ```` block with exit code 2 (or `isError` in MCP) when no browser is found.
   - Less pushy skill defaults: unprompted diagrams save to the OS temp folder instead of creating `diagrams/` in the user's repo.
 

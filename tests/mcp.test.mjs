@@ -106,7 +106,7 @@ test("MCP: initialize, tools/list, render_mermaid, render_diagram, render_intera
     assert.equal(init.result.protocolVersion, "2025-06-18");
     assert.deepEqual(init.result.capabilities, { tools: {} });
     assert.equal(init.result.serverInfo.name, "diagramsmith");
-    assert.equal(init.result.serverInfo.version, "0.2.1");
+    assert.equal(init.result.serverInfo.version, "0.2.2");
 
     client.notify("notifications/initialized");
 

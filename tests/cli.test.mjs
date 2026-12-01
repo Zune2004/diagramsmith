@@ -76,9 +76,10 @@ test("CLI mermaid with DIAGRAMSMITH_NO_MERMAID_CLI=1 prints install hint and exi
       env: { ...process.env, DIAGRAMSMITH_NO_MERMAID_CLI: "1" }
     });
     assert.equal(r.status, 1);
+    assert.equal(r.stderr.includes("npm i -g @mermaid-js/mermaid-cli"), false, `Unexpected stale npm i -g hint: ${r.stderr}`);
     assert.ok(
-      r.stderr.includes("The static Mermaid renderer is optional. Install it once with: npm i -g @mermaid-js/mermaid-cli"),
-      `Expected install hint on stderr, got: ${r.stderr}`
+      r.stderr.includes("setup.mjs") && r.stderr.includes("The static Mermaid renderer is optional."),
+      `Expected setup hint on stderr, got: ${r.stderr}`
     );
   } finally {
     fs.rmSync(tmp, { recursive: true, force: true });

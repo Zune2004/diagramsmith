@@ -30,8 +30,21 @@ import { getRelativeLuminance, getContrastRatio } from "./color.mjs";
 const HEX_RE = /^#([0-9a-f]{3}|[0-9a-f]{6})$/i;
 const USAGE = "usage: diagramsmith <mermaid|excalidraw|interactive|presets|style|mcp|check|doctor> [input] [-o out.svg|.png|.html] [--open]";
 
-const TOOLS = path.dirname(fileURLToPath(import.meta.url));
+const CLI_PATH = fileURLToPath(import.meta.url);
+const TOOLS = path.dirname(CLI_PATH);
+const SETUP_PATH = path.join(TOOLS, "setup.mjs");
 const require = createRequire(import.meta.url);
+
+function missingBrowserMessage(forDraw = false) {
+  const envName = process.env.PUPPETEER_EXECUTABLE_PATH ? "PUPPETEER_EXECUTABLE_PATH" : process.env.CHROME_PATH ? "CHROME_PATH" : "";
+  const envVal = envName ? process.env[envName] : "";
+  if (envVal) {
+    return `${envName} is set to "${envVal}", which does not exist: install Google Chrome or Microsoft Edge, or fix CHROME_PATH`;
+  }
+  return forDraw
+    ? "no Chrome or Edge found to draw with: install Google Chrome or Microsoft Edge, or set CHROME_PATH"
+    : "no Chrome or Edge found: install Google Chrome or Microsoft Edge, or set CHROME_PATH";
+}
 
 function hasPackage(pkgName) {
   try {
@@ -189,11 +202,11 @@ export function renderMermaid(input, opts = {}) {
   const out = path.resolve(opts.out || defaultOut(input, "svg"));
   assertNoOverwrite([out], [input]);
   const cli = resolveMermaidCli();
-  if (!cli) die("The static Mermaid renderer is optional. Install it once with: npm i -g @mermaid-js/mermaid-cli (or use `diagramsmith interactive flow.mmd`, which needs nothing extra).");
+  if (!cli) die(`The static Mermaid renderer is optional. Run: node ${SETUP_PATH} (or use \`diagramsmith interactive flow.mmd\`, which needs nothing extra).`);
   const chrome = findChrome();
   if (!chrome) {
     const source = fs.readFileSync(input, "utf8");
-    die("no Chrome or Edge found: install Google Chrome or Microsoft Edge, or set CHROME_PATH", 2, { mermaidSource: source });
+    die(missingBrowserMessage(false), 2, { mermaidSource: source });
   }
   ensureDir(path.dirname(out));
   const cfg = path.join(os.tmpdir(), `diagram-puppeteer-${process.pid}-${Date.now()}.json`);
@@ -249,10 +262,20 @@ function base(type, extra) {
 // Average glyph widths (in em) per font: capitals/digits, lowercase, space. Excalifont is wide; mono fonts are flat.
 const WIDTHS = { hand: [0.75, 0.58, 0.35], normal: [0.68, 0.54, 0.3], code: [0.62, 0.62, 0.62], mono: [0.62, 0.62, 0.62] };
 let widthModel = WIDTHS.hand;
-function textSize(text, fontSize) {
+const WIDE_CHAR_RE = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}\u2E80-\u2EFF\u3000-\u303F\u31C0-\u31EF\u3200-\u4DBF\u4E00-\u9FFF\uF900-\uFAFF\uFE30-\uFE4F\uFF01-\uFF60\uFFE0-\uFFE6\p{Extended_Pictographic}]/u;
+const ZERO_WIDTH_RE = /[\u200D\uFE0E\uFE0F]/;
+export function textSize(text, fontSize) {
   const lines = String(text).split("\n");
   const [up, low, sp] = widthModel;
-  const em = (l) => [...l].reduce((s, ch) => s + (/[A-Z0-9@#%&MW]/.test(ch) ? up : ch === " " ? sp : low), 0);
+  const wide = low * 2;
+  const charWidth = (ch) => {
+    if (ZERO_WIDTH_RE.test(ch)) return 0;
+    if (WIDE_CHAR_RE.test(ch)) return wide;
+    if (/[A-Z0-9@#%&MW]/.test(ch)) return up;
+    if (ch === " ") return sp;
+    return low;
+  };
+  const em = (l) => [...l].reduce((s, ch) => s + charWidth(ch), 0);
   const longest = Math.max(...lines.map(em), 1);
   return { width: Math.ceil(longest * fontSize) + 4, height: Math.ceil(lines.length * fontSize * 1.25) };
 }
@@ -717,7 +740,7 @@ async function launchBrowser() {
   // puppeteer-core: drives the Chrome/Edge already on the machine and never downloads a browser on install
   const puppeteer = (await import("puppeteer-core")).default;
   const chrome = findChrome();
-  if (!chrome) die("no Chrome or Edge found to draw with: install Google Chrome or Microsoft Edge, or set CHROME_PATH");
+  if (!chrome) die(missingBrowserMessage(true));
   const server = await serveTools();
   const browser = await puppeteer.launch({ headless: true, executablePath: chrome, args: launchArgs() });
   return { browser, async close() { await browser.close(); server.closeAllConnections?.(); server.close(); }, url: `http://127.0.0.1:${server.address().port}/` };
@@ -1241,21 +1264,38 @@ async function check(opts = {}) {
   console.log(`OK - all renderers work (outputs in ${tmp})`);
 }
 
+function hasDemoScript() {
+  try {
+    const rootPkgPath = path.resolve(TOOLS, "../../..", "package.json");
+    if (!fs.existsSync(rootPkgPath) || fs.existsSync(path.join(process.cwd(), "package.json")) === false) {
+      // Only suggest `npm run demo` when cwd actually has the repo's demo script.
+      return false;
+    }
+    const cwdPkg = JSON.parse(fs.readFileSync(path.join(process.cwd(), "package.json"), "utf8"));
+    return Boolean(cwdPkg?.scripts?.demo);
+  } catch {
+    return false;
+  }
+}
+
 function doctor() {
   let failed = 0;
   const line = (good, msg, fix) => { console.log(`${good ? "ok  " : "FAIL"} ${msg}${!good && fix ? `\n       -> ${fix}` : ""}`); if (!good) failed++; };
   const major = Number(process.versions.node.split(".")[0]);
   line(major >= 20, `Node ${process.versions.node}`, "install Node 20 or newer from https://nodejs.org");
   const deps = ["puppeteer-core", "@excalidraw/utils", "@dagrejs/dagre"].every(hasPackage);
-  line(deps, "dependencies installed", "run: node skills/diagramsmith/tools/setup.mjs (or npm install --prefix skills/diagramsmith/tools)");
+  line(deps, "dependencies installed", `run: node ${SETUP_PATH} (or npm install --prefix ${TOOLS})`);
   const mermaidCli = resolveMermaidCli();
-  console.log(`info static Mermaid renderer (optional): ${mermaidCli ? "installed" : "not installed (npm i -g @mermaid-js/mermaid-cli)"}`);
+  console.log(`info static Mermaid renderer (optional): ${mermaidCli ? "installed" : `not installed (run: node ${SETUP_PATH})`}`);
   const chrome = findChrome();
-  line(Boolean(chrome), chrome ? `browser: ${chrome}` : "browser: no Chrome or Edge found", "install Google Chrome or Microsoft Edge, or set CHROME_PATH / PUPPETEER_EXECUTABLE_PATH");
+  const envName = process.env.PUPPETEER_EXECUTABLE_PATH ? "PUPPETEER_EXECUTABLE_PATH" : process.env.CHROME_PATH ? "CHROME_PATH" : "";
+  const envVal = envName ? process.env[envName] : "";
+  const chromeMsg = chrome ? `browser: ${chrome}` : envVal ? `browser: ${envName}="${envVal}" does not exist` : "browser: no Chrome or Edge found";
+  line(Boolean(chrome), chromeMsg, "install Google Chrome or Microsoft Edge, or set CHROME_PATH / PUPPETEER_EXECUTABLE_PATH");
   console.log(`info your default style file: ${userConfigPath()}`);
   const skill = path.join(os.homedir(), ".claude", "skills", "diagramsmith");
   console.log(`info Claude Code skill link (optional): ${fs.existsSync(skill) ? "present" : "not set up, and not needed"}`);
-  console.log(failed ? "\nSomething needs fixing (see FAIL lines)." : "\nAll good. Try: npm run demo");
+  console.log(failed ? "\nSomething needs fixing (see FAIL lines)." : hasDemoScript() ? "\nAll good. Try: npm run demo" : `\nAll good. Try: node ${CLI_PATH} --help`);
   process.exitCode = failed ? 1 : 0;
 }
 
@@ -1311,7 +1351,7 @@ async function main() {
 
   const input = cmd === "style" ? null : opts._[0];
   if (["mermaid", "excalidraw", "interactive", "presets", "check"].includes(cmd) && !hasPackage("puppeteer-core")) {
-    die("the dependencies are not installed yet.\n  run:  node skills/diagramsmith/tools/setup.mjs\n  then: node skills/diagramsmith/tools/diagram.mjs doctor");
+    die(`the dependencies are not installed yet.\n  run:  node ${SETUP_PATH}\n  then: node ${CLI_PATH} doctor`);
   }
 
   let written;
