@@ -100,8 +100,9 @@ Unknown or invalid values are ignored; the page still loads.
 
 ## 4. Site recipes
 
-Each recipe below is the HTML you paste into that tool. These were **not tested in that tool**; the loader and the
-`file://` / GitHub Pages versions are covered by the test suite.
+Each recipe was tested on 2026-12-02 in a fresh site built with that tool, served as static files and opened in
+headless Chrome, both by loading the page directly and by navigating to it from another page. The tested versions are
+named under each heading.
 
 ### GitHub Pages
 
@@ -117,42 +118,69 @@ This is exactly how the live demo works: <https://zune2004.github.io/diagramsmit
 
 ### Docusaurus
 
-Put both files in `static/` (`static/map.html`, `static/diagramsmith-embed.js`). In an MDX page:
+Tested with Docusaurus 3.10 (classic template). Put both files in `static/`. Load the script from
+`docusaurus.config.js`, not from the page: a `<script>` written inside MDX never runs, so the diagram would not
+appear when a reader arrives through the sidebar.
+
+```js
+// docusaurus.config.js
+export default {
+  // ...
+  scripts: [{ src: "/diagramsmith-embed.js", defer: true }],
+};
+```
+
+Then in any MDX page:
 
 ```mdx
-<script src="/diagramsmith-embed.js" defer></script>
-
 <diagramsmith-explorer src="/map.html" height="520" title="My architecture"></diagramsmith-explorer>
 ```
 
-If MDX complains about the custom element, wrap the element in a small React component that renders the tag with
-`dangerouslySetInnerHTML`, or use the plain iframe from section 2.
+With a `baseUrl` other than `/`, put it in front of both paths (for example `/my-repo/map.html`).
 
 ### MkDocs Material
 
-Put both files in `docs/` and allow raw HTML in `mkdocs.yml`:
+Tested with MkDocs 1.6 and Material 9.8, with and without `navigation.instant`. Put both files in `docs/` and load the
+script from `mkdocs.yml`, which gets the path right on every page:
 
 ```yaml
-markdown_extensions:
-  - md_in_html
+extra_javascript:
+  - diagramsmith-embed.js
 ```
 
 Then in a page:
 
 ```html
-<script src="diagramsmith-embed.js" defer></script>
 <diagramsmith-explorer src="map.html" height="520" title="My architecture"></diagramsmith-explorer>
 ```
 
+`src` is relative to the page's address. MkDocs serves `architecture.md` at `architecture/`, so on any page other than
+the home page write `src="../map.html"` (one `../` per folder level).
+
 ### VitePress
 
-Put both files in `docs/public/` and use the plain iframe in Markdown (VitePress does not run custom element markup
-from Markdown reliably):
+Tested with VitePress 1.6. Put both files in `docs/public/`, then either use the plain iframe from section 2 in Markdown
+(no configuration), or load the script and tell Vue the element is not a component in `docs/.vitepress/config.mts`:
+
+```ts
+export default {
+  head: [["script", { src: "/diagramsmith-embed.js", defer: "" }]],
+  vue: { template: { compilerOptions: { isCustomElement: (tag) => tag === "diagramsmith-explorer" } } },
+};
+```
+
+Then in Markdown:
 
 ```html
-<iframe src="/map.html?toolbar=min" title="My architecture" loading="lazy"
-  sandbox="allow-scripts allow-popups" allow="fullscreen" allowfullscreen
-  style="width:100%;height:520px;border:1px solid #ccc;border-radius:10px;"></iframe>
+<diagramsmith-explorer src="/map.html" height="520" title="My architecture"></diagramsmith-explorer>
+```
+
+### A fallback for readers without JavaScript
+
+Anything you put inside the element stays in the page as written and is shown only when the loader does not run:
+
+```html
+<diagramsmith-explorer src="map.html" title="My architecture"><a href="map.html">Open the diagram</a></diagramsmith-explorer>
 ```
 
 ## What does not work

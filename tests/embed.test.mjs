@@ -196,28 +196,51 @@ test("the outline has every node label, detail text, the nested diagram list, ed
   }
 });
 
+test("the loader leaves the page's own markup inside the element untouched (no hydration mismatch in React or Vue sites)", async () => {
+  const pagePath = path.join(TMP, "hydrate.html");
+  const inner = '<a href="tiny.html">Open the diagram</a>';
+  fs.writeFileSync(pagePath, `<!doctype html><html lang="en"><head><meta charset="utf-8"><title>hydrate</title></head><body>
+<diagramsmith-explorer src="tiny.html" title="Map">${inner}</diagramsmith-explorer>
+<script src="diagramsmith-embed.js"></script></body></html>`);
+  const { page, errors } = await open(pathToFileURL(pagePath).href);
+  try {
+    await page.waitForFunction(() => document.querySelector("diagramsmith-explorer").shadowRoot?.querySelector("iframe"));
+    const state = await page.evaluate(() => {
+      const el = document.querySelector("diagramsmith-explorer");
+      return { light: el.innerHTML, headStyles: document.head.querySelectorAll("style").length };
+    });
+    assert.equal(state.light, inner, "the element's own children must stay exactly as the page wrote them");
+    assert.equal(state.headStyles, 0, "the loader must not add styles to the page");
+    assert.deepEqual(errors, []);
+  } finally {
+    await page.close();
+  }
+});
+
 test("the loader creates one sandboxed iframe per element with the right src and params, a title and a noscript link", async () => {
   const { page, errors } = await open(pathToFileURL(files.page).href);
   try {
-    await page.waitForFunction(() => document.querySelectorAll("diagramsmith-explorer iframe").length === 2);
+    await page.waitForFunction(() => [...document.querySelectorAll("diagramsmith-explorer")].flatMap((e) => [...(e.shadowRoot?.querySelectorAll("iframe") || [])]).length === 2);
     const found = await page.evaluate(() =>
       [...document.querySelectorAll("diagramsmith-explorer")].map((el) => {
-        const frame = el.querySelector("iframe");
+        const frame = el.shadowRoot.querySelector("iframe");
         const src = new URL(frame.getAttribute("src"), location.href);
         return {
+          frameHeight: Math.round(frame.getBoundingClientRect().height),
           sandbox: frame.getAttribute("sandbox"),
           loading: frame.getAttribute("loading"),
           title: frame.getAttribute("title"),
-          visibleTitle: el.querySelector(".ds-embed-title")?.textContent,
+          visibleTitle: el.shadowRoot.querySelector(".ds-embed-title")?.textContent,
           toolbar: src.searchParams.get("toolbar"),
           theme: src.searchParams.get("theme"),
-          noscriptHref: el.querySelector("noscript a")?.getAttribute("href") || "",
-          noscriptText: el.querySelector("noscript a")?.textContent || "",
+          noscriptHref: el.shadowRoot.querySelector("noscript a")?.getAttribute("href") || "",
+          noscriptText: el.shadowRoot.querySelector("noscript a")?.textContent || "",
         };
       })
     );
 
     assert.equal(found.length, 2);
+    assert.equal(found[0].frameHeight, 300, "height=\"300\" gives a 300px frame, not 300px plus the 16:10 padding");
     for (const item of found) {
       assert.ok(item.sandbox.includes("allow-scripts"), "iframe must allow scripts");
       assert.ok(item.sandbox.includes("allow-popups"), "iframe must allow popups");
@@ -315,13 +338,13 @@ test("docs/index.html and docs/embed work offline with no external scripts, font
 
   const { page, errors } = await open(pathToFileURL(index).href, { width: 1200, height: 900 });
   try {
-    await page.waitForFunction(() => document.querySelectorAll("diagramsmith-explorer iframe").length === 2, { timeout: 20000 });
-    for (const el of await page.$$("diagramsmith-explorer iframe")) {
+    await page.waitForFunction(() => [...document.querySelectorAll("diagramsmith-explorer")].flatMap((e) => [...(e.shadowRoot?.querySelectorAll("iframe") || [])]).length === 2, { timeout: 20000 });
+    for (const el of await page.$$("diagramsmith-explorer >>> iframe")) {
       const frame = await el.contentFrame();
       await frame.waitForFunction("window.__ix && window.__ix.ready", { timeout: 30000 });
     }
     const modes = await page.evaluate(() =>
-      [...document.querySelectorAll("diagramsmith-explorer iframe")].map((f) => f.getAttribute("src"))
+      [...[...document.querySelectorAll("diagramsmith-explorer")].flatMap((e) => [...(e.shadowRoot?.querySelectorAll("iframe") || [])])].map((f) => f.getAttribute("src"))
     );
     assert.deepEqual(modes, ["embed/checkout.html?toolbar=min", "embed/checkout.html?toolbar=none&tour=1"]);
     assert.match(html, /<link\b[^>]*rel=["']icon["'][^>]*href=["']data:image\/svg\+xml/i, "docs/index.html must include an inline SVG favicon data URI");

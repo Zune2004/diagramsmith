@@ -8,16 +8,13 @@
   "use strict";
   if (window.customElements && customElements.get("diagramsmith-explorer")) return;
 
-  const STYLE_ID = "diagramsmith-embed-style";
-  const TOOLBARS = ["full", "min", "none"];
+    const TOOLBARS = ["full", "min", "none"];
   const THEMES = ["light", "dark", "auto"];
 
-  function ensureStyles() {
-    if (document.getElementById(STYLE_ID)) return;
-    const style = document.createElement("style");
-    style.id = STYLE_ID;
-    style.textContent = `
-diagramsmith-explorer { display: block; width: 100%; margin: 0 0 1em; }
+  // Everything is drawn in a shadow root: the page's own markup inside the element is never touched, so frameworks
+  // that hydrate server HTML (React in Docusaurus, Vue in VitePress) see no mismatch, and site CSS cannot restyle it.
+  const CSS = `
+:host { display: block; width: 100%; margin: 0 0 1em; }
 .ds-embed { width: 100%; border: 1px solid rgba(120, 130, 145, .35); border-radius: 10px; overflow: hidden;
   background: transparent; color: inherit; font: 14px/1.4 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
 .ds-embed-head { display: flex; align-items: center; gap: 8px; padding: 6px 10px; border-bottom: 1px solid rgba(120, 130, 145, .25); }
@@ -27,12 +24,10 @@ diagramsmith-explorer { display: block; width: 100%; margin: 0 0 1em; }
 .ds-embed-fs:hover { background: rgba(120, 130, 145, .15); }
 .ds-embed-frame { position: relative; width: 100%; padding-top: 62.5%; }
 .ds-embed-frame iframe { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; display: block; }
-diagramsmith-explorer:fullscreen { display: flex; flex-direction: column; background: Canvas; color: CanvasText; padding: 0; margin: 0; }
-diagramsmith-explorer:fullscreen .ds-embed { flex: 1; display: flex; flex-direction: column; border: 0; border-radius: 0; }
-diagramsmith-explorer:fullscreen .ds-embed-frame { flex: 1; padding-top: 0; }
+:host(:fullscreen) { display: flex; flex-direction: column; background: Canvas; color: CanvasText; padding: 0; margin: 0; }
+:host(:fullscreen) .ds-embed { flex: 1; display: flex; flex-direction: column; border: 0; border-radius: 0; }
+:host(:fullscreen) .ds-embed-frame { flex: 1; padding-top: 0; }
 `;
-    document.head.appendChild(style);
-  }
 
   // Join the loader's options onto the file's own URL, keeping any query it already has.
   function frameSrc(src, toolbar, theme, tour) {
@@ -67,11 +62,13 @@ diagramsmith-explorer:fullscreen .ds-embed-frame { flex: 1; padding-top: 0; }
 
     render() {
       const src = this.getAttribute("src");
+      const root = this.shadowRoot || this.attachShadow({ mode: "open" });
       if (!src) {
-        this.textContent = "diagramsmith-explorer needs a src attribute (the map.html built with --embed).";
+        root.textContent = "diagramsmith-explorer needs a src attribute (the map.html built with --embed).";
         return;
       }
-      ensureStyles();
+      const style = document.createElement("style");
+      style.textContent = CSS;
 
       const toolbar = TOOLBARS.includes(this.getAttribute("toolbar")) ? this.getAttribute("toolbar") : "min";
       const theme = THEMES.includes(this.getAttribute("theme")) ? this.getAttribute("theme") : "auto";
@@ -101,7 +98,7 @@ diagramsmith-explorer:fullscreen .ds-embed-frame { flex: 1; padding-top: 0; }
       const frameBox = document.createElement("div");
       frameBox.className = "ds-embed-frame";
       const height = Number(this.getAttribute("height"));
-      if (Number.isFinite(height) && height > 0) frameBox.style.height = `${height}px`;
+      if (Number.isFinite(height) && height > 0) Object.assign(frameBox.style, { height: `${height}px`, paddingTop: "0" }); // a fixed height replaces the 16:10 ratio
       const frame = document.createElement("iframe");
       frame.src = href;
       frame.title = title;
@@ -119,7 +116,7 @@ diagramsmith-explorer:fullscreen .ds-embed-frame { flex: 1; padding-top: 0; }
       link.textContent = `Open "${title}"`;
       fallback.appendChild(link);
 
-      this.replaceChildren(box);
+      root.replaceChildren(style, box);
       box.append(head, frameBox, fallback);
       this.setAttribute("aria-label", title);
     }

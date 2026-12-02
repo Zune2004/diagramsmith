@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.4.2 (2026-12-02)
+
+- **Embeds work in Docusaurus, MkDocs Material and VitePress (tested in each):** the loader now draws inside a shadow
+  root and never changes the page's own markup inside the element, so React and Vue no longer report a hydration
+  mismatch (Docusaurus logged React error #418 and built the iframe twice), and site CSS cannot restyle the embed.
+- **`height` is the real height:** a fixed `height` replaced the 16:10 padding only on sites that set
+  `box-sizing: border-box` everywhere; elsewhere the frame was about twice as tall as asked.
+- **docs/EMBED.md recipes rewritten from real sites:** Docusaurus loads the script from `docusaurus.config.js` (a
+  `<script>` in MDX never runs, so the diagram was missing after sidebar navigation), MkDocs uses `extra_javascript`
+  and page-relative `src` (the old relative paths 404ed on every page but the home page), VitePress gets a working
+  loader setup next to the iframe. Content inside the element is now a no-JavaScript fallback.
+
 ## 0.4.1 (2026-12-02)
 
 - **Tall diagrams in wide embeds:** when whole-diagram fit falls below 60% because of height, the initial view now opens at the width-fit scale (capped at 100%) anchored at the top of the diagram; Fit (`F`) still fits the whole diagram, and wide or square diagrams behave as before.

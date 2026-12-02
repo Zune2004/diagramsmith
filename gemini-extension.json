@@ -1,5 +1,5 @@
 {
   "name": "diagramsmith",
-  "version": "0.4.1",
+  "version": "0.4.2",
   "description": "Local Mermaid and Excalidraw-style diagram renderer with interactive HTML explorers and 7 style presets."
 }
