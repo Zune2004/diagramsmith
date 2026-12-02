@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.4.1 (2026-12-02)
+
+- **Tall diagrams in wide embeds:** when whole-diagram fit falls below 60% because of height, the initial view now opens at the width-fit scale (capped at 100%) anchored at the top of the diagram; Fit (`F`) still fits the whole diagram, and wide or square diagrams behave as before.
+- **Output extension validation:** `mermaid` and `excalidraw` now reject unsupported output extensions (such as `.jpg`) before rendering, naming the supported formats (`.svg`, `.png`, plus `.json` for `excalidraw`) and exiting non-zero without writing a file.
+- **MCP preset validation:** `render_diagram` and `render_interactive` now validate `preset` and `styles` (except `"all"`) against the preset list and return `isError: true` with the valid presets on invalid values.
+- **Unsupported Mermaid message & docs favicon:** fixed the stale `node tools/diagram.mjs` path in the unsupported Mermaid diagram type error to `node skills/diagramsmith/tools/diagram.mjs`, added an inline SVG `<link rel="icon">` data URI to `docs/index.html`, and bumped the version to `0.4.1`.
+
 ## 0.4.0 (2026-12-01)
 
 - **Embed mode for `interactive`:** `--embed` builds a compact, embed-ready page with one style, no auto-opened Contents drawer, a body that fills its container, `--toolbar full|min|none` (default `min`: fit, zoom, fullscreen and an optional "Open full view" link), `--full-url <url>` and `--bg transparent`. View-time URL parameters override it: `?toolbar=`, `?theme=`, `?tour=1` (invalid values are ignored). The CLI prints the output size.

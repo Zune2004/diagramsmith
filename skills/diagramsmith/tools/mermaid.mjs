@@ -115,7 +115,7 @@ export function parseMermaid(src) {
   }
 
   throw new Error(
-    `Unsupported Mermaid diagram type "${headerMatch[1]}". Interactive conversion currently supports flowcharts (flowchart LR/TD) and state diagrams (stateDiagram-v2).\nTo render this diagram as a static image, run: node tools/diagram.mjs mermaid <file.mmd>`
+    `Unsupported Mermaid diagram type "${headerMatch[1]}". Interactive conversion currently supports flowcharts (flowchart LR/TD) and state diagrams (stateDiagram-v2).\nTo render this diagram as a static image, run: node skills/diagramsmith/tools/diagram.mjs mermaid <file.mmd>`
   );
 }
 

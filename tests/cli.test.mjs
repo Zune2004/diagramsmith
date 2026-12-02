@@ -308,3 +308,33 @@ test("the CLI runs when started through a symlinked bin (npm on Linux/macOS)", (
     fs.rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test("CLI mermaid and excalidraw reject unsupported output extensions like .jpg before rendering", () => {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "cli-bad-ext-"));
+  try {
+    const mmd = path.join(tmp, "flow.mmd");
+    fs.writeFileSync(mmd, "flowchart TB\n  A[Start] --> B[End]\n");
+    const mmdOut = path.join(tmp, "out.jpg");
+    const rMmd = spawnSync(process.execPath, [CLI, "mermaid", mmd, "-o", mmdOut], { encoding: "utf8" });
+    assert.notEqual(rMmd.status, 0, "mermaid -o out.jpg must exit non-zero");
+    assert.ok(rMmd.stderr.includes(".svg") && rMmd.stderr.includes(".png"), `expected supported extensions in stderr, got: ${rMmd.stderr}`);
+    assert.equal(fs.existsSync(mmdOut), false, "mermaid -o out.jpg must not write any file");
+
+    const spec = path.join(tmp, "spec.json");
+    fs.writeFileSync(spec, JSON.stringify({ direction: "TB", nodes: [{ id: "a", label: "A" }], edges: [] }));
+    const exOut = path.join(tmp, "out-ex.jpg");
+    const rEx = spawnSync(process.execPath, [CLI, "excalidraw", spec, "-o", exOut], { encoding: "utf8" });
+    assert.notEqual(rEx.status, 0, "excalidraw -o out.jpg must exit non-zero");
+    assert.ok(rEx.stderr.includes(".svg") && rEx.stderr.includes(".png"), `expected supported extensions in stderr, got: ${rEx.stderr}`);
+    assert.equal(fs.existsSync(exOut), false, "excalidraw -o out.jpg must not write any file");
+    assert.equal(fs.existsSync(path.join(tmp, "out-ex.jpg.excalidraw")), false, "excalidraw -o out.jpg must not write .excalidraw");
+
+    const ixOut = path.join(tmp, "out-ix.jpg");
+    const rIx = spawnSync(process.execPath, [CLI, "interactive", spec, "-o", ixOut], { encoding: "utf8" });
+    assert.notEqual(rIx.status, 0, "interactive -o out.jpg must exit non-zero");
+    assert.ok(rIx.stderr.includes(".html"), `expected .html in stderr, got: ${rIx.stderr}`);
+    assert.equal(fs.existsSync(ixOut), false, "interactive -o out.jpg must not write any file");
+  } finally {
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
+});

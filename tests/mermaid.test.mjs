@@ -88,7 +88,8 @@ sequenceDiagram
     (err) => {
       assert.ok(err.message.includes('Unsupported Mermaid diagram type "sequenceDiagram"'));
       assert.ok(err.message.includes("Interactive conversion currently supports flowcharts"));
-      assert.ok(err.message.includes("node tools/diagram.mjs mermaid <file.mmd>"));
+      assert.ok(err.message.includes("node skills/diagramsmith/tools/diagram.mjs mermaid <file.mmd>"));
+      assert.equal(err.message.includes("node tools/diagram.mjs"), false);
       return true;
     }
   );

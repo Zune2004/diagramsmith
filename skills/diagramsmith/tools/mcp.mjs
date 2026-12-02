@@ -33,6 +33,32 @@ export const UI_RESOURCE_META = {
 
 const PRESET_IDS = Object.keys(PRESETS);
 
+function validatePresetArg(preset) {
+  if (preset === undefined) return null;
+  if (typeof preset !== "string" || !PRESET_IDS.includes(preset)) {
+    return `unknown preset "${preset}". Valid presets: ${PRESET_IDS.join(", ")}`;
+  }
+  return null;
+}
+
+function validateStylesArg(styles) {
+  if (styles === undefined) return null;
+  if (typeof styles !== "string") {
+    return `invalid styles: expected "all" or a comma-separated list of presets (${PRESET_IDS.join(", ")})`;
+  }
+  const raw = styles.trim();
+  if (raw === "all") return null;
+  const names = raw.split(",").map((x) => x.trim()).filter(Boolean);
+  if (!names.length) {
+    return `invalid styles "${styles}". Valid presets: ${PRESET_IDS.join(", ")}`;
+  }
+  const bad = names.filter((id) => !PRESET_IDS.includes(id));
+  if (bad.length) {
+    return `unknown preset${bad.length > 1 ? "s" : ""} in styles: ${bad.map((x) => `"${x}"`).join(", ")}. Valid presets: ${PRESET_IDS.join(", ")}`;
+  }
+  return null;
+}
+
 export const MCP_TOOLS = [
   {
     name: "render_mermaid",
@@ -108,7 +134,7 @@ export function getToolsForClient(uiEnabled) {
   });
 }
 
-export function buildMcpShellHtml(version = "0.4.0") {
+export function buildMcpShellHtml(version = "0.4.1") {
   const readViewer = (file) => fs.readFileSync(path.join(VIEWER_DIR, file), "utf8");
   const escAttr = (s) => String(s).replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
   const waitMarkup =
@@ -273,6 +299,10 @@ async function callTool(name, args = {}, { uiEnabled = false } = {}) {
     if (format !== "png" && format !== "svg") {
       return errorResult(`unsupported format "${format}": expected "png" or "svg"`);
     }
+    const presetErr = validatePresetArg(args?.preset);
+    if (presetErr) {
+      return errorResult(presetErr);
+    }
     try {
       assertNoFileDrill(spec);
       const outPath = resolveSafeOutput(outDir, args?.name || spec.title || "diagram", format);
@@ -293,6 +323,14 @@ async function callTool(name, args = {}, { uiEnabled = false } = {}) {
     const spec = args?.spec;
     if (!spec || typeof spec !== "object" || Array.isArray(spec)) {
       return errorResult("render_interactive requires an object 'spec'");
+    }
+    const presetErr = validatePresetArg(args?.preset);
+    if (presetErr) {
+      return errorResult(presetErr);
+    }
+    const stylesErr = validateStylesArg(args?.styles);
+    if (stylesErr) {
+      return errorResult(stylesErr);
     }
     try {
       assertNoFileDrill(spec);
@@ -367,7 +405,7 @@ export async function startMcpServer() {
                 },
               },
             },
-            serverInfo: { name: "diagramsmith", version: pkg.version || "0.4.0" },
+            serverInfo: { name: "diagramsmith", version: pkg.version || "0.4.1" },
           },
         });
       }
@@ -419,7 +457,7 @@ export async function startMcpServer() {
             {
               uri: UI_RESOURCE_URI,
               mimeType: UI_MIME_TYPE,
-              text: buildMcpShellHtml(pkg.version || "0.4.0"),
+              text: buildMcpShellHtml(pkg.version || "0.4.1"),
               _meta: UI_RESOURCE_META,
             },
           ],

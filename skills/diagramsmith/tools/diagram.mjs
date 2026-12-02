@@ -205,6 +205,10 @@ export function renderMermaid(input, opts = {}) {
   if (fs.statSync(input).isDirectory()) die(`"${input}" is a directory, expected a file`);
   const out = path.resolve(opts.out || defaultOut(input, "svg"));
   assertNoOverwrite([out], [input]);
+  const ext = path.extname(out).toLowerCase();
+  if (ext !== ".svg" && ext !== ".png") {
+    die(`unsupported output format ${ext || "(none)"} for mermaid: expected .svg or .png`);
+  }
   const cli = resolveMermaidCli();
   if (!cli) die(`The static Mermaid renderer is optional. Run: node ${SETUP_PATH} (or use \`diagramsmith interactive flow.mmd\`, which needs nothing extra).`);
   const chrome = findChrome();
@@ -220,7 +224,7 @@ export function renderMermaid(input, opts = {}) {
     fs.writeFileSync(cfg, JSON.stringify({ headless: true, executablePath: chrome, args: launchArgs() }));
     fs.writeFileSync(mcfg, JSON.stringify(buildMermaidConfig(style, opts)));
     const args = [cli, "-i", path.resolve(input), "-o", out, "-p", cfg, "-c", mcfg, "-q", "-b", opts.bg || style.canvas];
-    if (out.endsWith(".png")) args.push("-s", String(opts.scale || 2));
+    if (ext === ".png") args.push("-s", String(opts.scale || 2));
     const r = spawnSync(process.execPath, args, { stdio: ["ignore", "pipe", "pipe"], encoding: "utf8" });
     if (r.stdout && r.stdout.trim()) log(r.stdout.trimEnd());
     if (r.status !== 0) die(`mermaid render failed:\n${(r.stderr || "").trim()}`);
@@ -803,10 +807,14 @@ export async function renderExcalidraw(input, opts = {}) {
     startDir = path.dirname(path.resolve(input));
   }
   const out = path.resolve(opts.out || defaultOut(input, "svg"));
-  const editable = out.replace(/\.(svg|png)$/, ".excalidraw");
+  const ext = path.extname(out).toLowerCase();
+  const editable = out.replace(/\.(svg|png)$/i, ".excalidraw");
   const outputsToCheck = [out];
-  if (!out.endsWith(".excalidraw") && !out.endsWith(".json")) outputsToCheck.push(editable);
+  if (ext !== ".json" && ext !== ".excalidraw") outputsToCheck.push(editable);
   if (input) assertNoOverwrite(outputsToCheck, [input]);
+  if (ext !== ".svg" && ext !== ".png" && ext !== ".json") {
+    die(`unsupported output format ${ext || "(none)"} for excalidraw: expected .svg, .png, or .json`);
+  }
   ensureDir(path.dirname(out));
 
   let scene = raw, style = null;
@@ -814,20 +822,20 @@ export async function renderExcalidraw(input, opts = {}) {
     style = resolveStyle(raw, { preset: opts.preset, startDir, warn: (m) => log(`warning: ${m}`) });
     log(`style: ${style.id} (${style.source})`);
     scene = specToScene(raw, undefined, style, log);
-    if (!out.endsWith(".json")) {
+    if (ext !== ".json") {
       ensureDir(path.dirname(editable));
       fs.writeFileSync(editable, JSON.stringify(scene, null, 2));
       log(`wrote ${editable}`);
     }
   }
 
-  if (out.endsWith(".json")) {
+  if (ext === ".json") {
     fs.writeFileSync(out, JSON.stringify(scene, null, 2) + "\n");
     log(`wrote ${out}`);
     return out;
   }
 
-  const type = out.endsWith(".png") ? "png" : "svg";
+  const type = ext === ".png" ? "png" : "svg";
   const b = await launchBrowser();
   try {
     const result = await exportScene(b, scene, type, { ...opts, dark: opts.dark && style?.mode !== "dark" });

@@ -125,7 +125,7 @@ test("MCP: initialize, tools/list, render_mermaid, render_diagram, render_intera
       },
     });
     assert.equal(init.result.serverInfo.name, "diagramsmith");
-    assert.equal(init.result.serverInfo.version, "0.4.0");
+    assert.equal(init.result.serverInfo.version, "0.4.1");
 
     client.notify("notifications/initialized");
 
@@ -623,6 +623,50 @@ test("MCP Apps: Puppeteer host simulation renders explorer in iframe, shows wait
   } finally {
     if (browser) await browser.close();
     if (server) server.close();
+    await client.dispose();
+  }
+});
+
+test("MCP: render_diagram and render_interactive reject invalid preset and invalid styles with isError: true and list valid presets", async () => {
+  const client = startMcpClient();
+  const validPresets = ["sketch", "clean", "blueprint", "midnight", "mono", "corporate", "playful"];
+  try {
+    await client.request("initialize", { protocolVersion: "2025-06-18" }, 1);
+    client.notify("notifications/initialized");
+
+    const badPresetRes = await client.request("tools/call", {
+      name: "render_diagram",
+      arguments: {
+        spec: { nodes: [{ id: "a", label: "A" }], edges: [] },
+        format: "svg",
+        preset: "nope",
+      },
+    }, 2);
+    assert.equal(badPresetRes.result.isError, true, "render_diagram with preset: 'nope' must return isError: true");
+    const badPresetText = badPresetRes.result.content[0].text;
+    assert.ok(badPresetText.includes("nope"), `expected invalid preset name in error: ${badPresetText}`);
+    for (const p of validPresets) {
+      assert.ok(badPresetText.includes(p), `expected valid preset "${p}" in error: ${badPresetText}`);
+    }
+    assert.deepEqual(fs.readdirSync(client.outDir), [], "invalid preset must not write output files");
+
+    const badStylesRes = await client.request("tools/call", {
+      name: "render_interactive",
+      arguments: {
+        spec: { nodes: [{ id: "a", label: "A" }], edges: [] },
+        styles: "sketch,nope",
+      },
+    }, 3);
+    assert.equal(badStylesRes.result.isError, true, "render_interactive with styles: 'sketch,nope' must return isError: true");
+    const badStylesText = badStylesRes.result.content[0].text;
+    assert.ok(badStylesText.includes("nope"), `expected invalid style name in error: ${badStylesText}`);
+    for (const p of validPresets) {
+      assert.ok(badStylesText.includes(p), `expected valid preset "${p}" in error: ${badStylesText}`);
+    }
+    assert.deepEqual(fs.readdirSync(client.outDir), [], "invalid styles must not write output files");
+
+    await client.close();
+  } finally {
     await client.dispose();
   }
 });

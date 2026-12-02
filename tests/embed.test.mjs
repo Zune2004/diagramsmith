@@ -324,8 +324,87 @@ test("docs/index.html and docs/embed work offline with no external scripts, font
       [...document.querySelectorAll("diagramsmith-explorer iframe")].map((f) => f.getAttribute("src"))
     );
     assert.deepEqual(modes, ["embed/checkout.html?toolbar=min", "embed/checkout.html?toolbar=none&tour=1"]);
+    assert.match(html, /<link\b[^>]*rel=["']icon["'][^>]*href=["']data:image\/svg\+xml/i, "docs/index.html must include an inline SVG favicon data URI");
     assert.deepEqual(errors, []);
   } finally {
     await page.close();
+  }
+});
+
+test("tall TB diagram in a 1000x520 embed opens at >= 0.6 zoom anchored at top while Fit fits whole diagram and wide spec opens fitted", async () => {
+  const tallNodes = Array.from({ length: 12 }, (_, i) => ({ id: `n${i + 1}`, label: `Service Step ${i + 1}` }));
+  const tallEdges = Array.from({ length: 11 }, (_, i) => ({ from: `n${i + 1}`, to: `n${i + 2}` }));
+  const tallSpecPath = path.join(TMP, "tall-spec.json");
+  const tallHtml = path.join(TMP, "tall-embed.html");
+  fs.writeFileSync(tallSpecPath, JSON.stringify({ title: "Tall Pipeline", direction: "TB", nodes: tallNodes, edges: tallEdges }));
+  runCli(["interactive", tallSpecPath, "-o", tallHtml, "--embed"]);
+
+  const wideNodes = Array.from({ length: 12 }, (_, i) => ({ id: `w${i + 1}`, label: `Stage ${i + 1}` }));
+  const wideEdges = Array.from({ length: 11 }, (_, i) => ({ from: `w${i + 1}`, to: `w${i + 2}` }));
+  const wideSpecPath = path.join(TMP, "wide-spec.json");
+  const wideHtml = path.join(TMP, "wide-embed.html");
+  fs.writeFileSync(wideSpecPath, JSON.stringify({ title: "Wide Pipeline", direction: "LR", nodes: wideNodes, edges: wideEdges }));
+  runCli(["interactive", wideSpecPath, "-o", wideHtml, "--embed"]);
+
+  const tall = await open(pathToFileURL(tallHtml).href, { width: 1000, height: 520 });
+  try {
+    await tall.page.waitForFunction("window.__ix && window.__ix.ready", { timeout: 20000 });
+    const initial = await tall.page.evaluate(() => {
+      const n1 = document.querySelector('#stage .vhost:last-child [data-k="node"][data-id="n1"]:not([data-lbl])');
+      const bar = document.getElementById("bar");
+      return {
+        view: window.__ix.view(),
+        n1Rect: n1?.getBoundingClientRect().toJSON() || null,
+        barBottom: bar?.getBoundingClientRect().bottom || 0,
+      };
+    });
+    assert.ok(initial.view.k >= 0.6, `expected tall embed initial zoom >= 0.6, got ${initial.view.k}`);
+    assert.ok(initial.n1Rect, "first node n1 must exist");
+    assert.ok(
+      initial.n1Rect.top >= initial.barBottom &&
+        initial.n1Rect.bottom <= 520 &&
+        initial.n1Rect.left >= 0 &&
+        initial.n1Rect.right <= 1000,
+      `first node must be inside viewport below toolbar: ${JSON.stringify(initial)}`
+    );
+
+    await tall.page.keyboard.press("f");
+    await new Promise((r) => setTimeout(r, 500));
+    const fitted = await tall.page.evaluate(() => {
+      const n1 = document.querySelector('#stage .vhost:last-child [data-k="node"][data-id="n1"]:not([data-lbl])');
+      const n12 = document.querySelector('#stage .vhost:last-child [data-k="node"][data-id="n12"]:not([data-lbl])');
+      return {
+        view: window.__ix.view(),
+        n1Rect: n1?.getBoundingClientRect().toJSON() || null,
+        n12Rect: n12?.getBoundingClientRect().toJSON() || null,
+      };
+    });
+    assert.ok(fitted.view.k < 0.6, `expected Fit (F) to fit whole tall diagram (< 0.6), got ${fitted.view.k}`);
+    assert.ok(fitted.n1Rect.top >= 0 && fitted.n12Rect.bottom <= 520, `Fit should show n1..n12: ${JSON.stringify(fitted)}`);
+    assert.deepEqual(tall.errors, []);
+  } finally {
+    await tall.page.close();
+  }
+
+  const wide = await open(pathToFileURL(wideHtml).href, { width: 1000, height: 520 });
+  try {
+    await wide.page.waitForFunction("window.__ix && window.__ix.ready", { timeout: 20000 });
+    const wideState = await wide.page.evaluate(() => {
+      const w1 = document.querySelector('#stage .vhost:last-child [data-k="node"][data-id="w1"]:not([data-lbl])');
+      const w12 = document.querySelector('#stage .vhost:last-child [data-k="node"][data-id="w12"]:not([data-lbl])');
+      return {
+        view: window.__ix.view(),
+        w1Rect: w1?.getBoundingClientRect().toJSON() || null,
+        w12Rect: w12?.getBoundingClientRect().toJSON() || null,
+      };
+    });
+    assert.ok(wideState.view.k < 0.6, `wide spec should open fitted at < 0.6, got ${wideState.view.k}`);
+    assert.ok(
+      wideState.w1Rect.left >= 0 && wideState.w12Rect.right <= 1000 && wideState.w1Rect.top >= 0 && wideState.w12Rect.bottom <= 520,
+      `wide spec should open fully fitted inside viewport: ${JSON.stringify(wideState)}`
+    );
+    assert.deepEqual(wide.errors, []);
+  } finally {
+    await wide.page.close();
   }
 });

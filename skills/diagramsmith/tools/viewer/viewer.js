@@ -126,7 +126,7 @@ function createView(host, docId, o, styleId = curStyleId) {
   const view = { cx: 0, cy: 0, k: 1 };
   let cur = null, key = styleId + "|" + doc.initial;               // "<style id>|<collapsed-zone bits>"
   const sidOf = () => key.split("|")[0], bitsOf = () => key.split("|")[1];
-  let touched = false, minK = 0.1, maxK = 8, anim = 0;
+  let touched = false, initial = true, minK = 0.1, maxK = 8, anim = 0;
   let hover = null, sel = null, query = "", matches = null, stepKeep = null, curStep = null;
   const pointers = new Map();
   let drag = null, pinchDist = 0, suppressClick = false;
@@ -253,6 +253,18 @@ function createView(host, docId, o, styleId = curStyleId) {
     const sx = i.l + aw / 2 - w / 2, sy = i.t + ah / 2 - h / 2;            // area centre, relative to the host centre
     return { k, cx: cur.W / 2 - sx / k, cy: cur.H / 2 - sy / k };
   }
+  function initialTarget() {
+    const f = fitTarget();
+    const { w, h } = hostSize(), i = inset("fit");
+    const aw = Math.max(40, w - i.l - i.r);
+    const kw = aw / cur.W;
+    if (f.k < 0.6 && kw > f.k) {
+      const k = Math.min(1, kw);
+      const sx = i.l + aw / 2 - w / 2;
+      return { k, cx: cur.W / 2 - sx / k, cy: (h / 2 - i.t) / k };
+    }
+    return f;
+  }
   function updateLimits() { const f = fitTarget().k; minK = Math.min(0.1, f * 0.4); maxK = Math.max(8, f * 8); }
 
   function applyView() {
@@ -294,12 +306,12 @@ function createView(host, docId, o, styleId = curStyleId) {
     applyView();
   }
   function zoomCenter(factor) { const r = host.getBoundingClientRect(); zoomAt(r.left + r.width / 2, r.top + r.height / 2, factor); }
-  function fit(animated = true) { touched = false; animateTo(fitTarget(), animated ? 320 : 0); }
+  function fit(animated = true) { initial = false; touched = false; animateTo(fitTarget(), animated ? 320 : 0); }
   function layout() {
     const { w, h } = hostSize();
     if (!w || !h || !cur) return;
     updateLimits();
-    if (!touched) Object.assign(view, fitTarget());
+    if (!touched) Object.assign(view, initial ? initialTarget() : fitTarget());
     applyView();
   }
 
@@ -425,7 +437,7 @@ function createView(host, docId, o, styleId = curStyleId) {
     if (sel && !cur.entries.has(sel.k + ":" + sel.id)) { sel = null; o.onSelect?.(V, null); }
     if (query) setQuery(query);
     setStep(curStep);
-    if (!touched) animateTo(fitTarget()); else applyView();
+    if (!touched) animateTo(initial ? initialTarget() : fitTarget()); else applyView();
     requestAnimationFrame(() => { cur.svg.style.opacity = "1"; old.svg.style.opacity = "0"; });
     setTimeout(() => old.svg.remove(), 340);
     o.onVariant?.(V);
@@ -655,7 +667,7 @@ function createView(host, docId, o, styleId = curStyleId) {
   const ro = new ResizeObserver(layout);
   cur = mount(key);
   ro.observe(host);
-  Object.assign(view, fitTarget());
+  Object.assign(view, initialTarget());
   applyView();
 
   Object.assign(V, {
@@ -663,7 +675,7 @@ function createView(host, docId, o, styleId = curStyleId) {
     select, deselect, setKey, toggleGroup, setAllCollapsed, allCollapsed, setQuery, setStep, focusStep, focus,
     fit, zoomCenter, zoomAt, layout, svgString, destroy,
     camState: () => ({ ...view, touched }),
-    restoreCam(c) { if (!c) return; touched = c.touched; animateTo(touched ? { k: c.k, cx: c.cx, cy: c.cy } : fitTarget()); },
+    restoreCam(c) { if (!c) return; touched = c.touched; animateTo(touched ? { k: c.k, cx: c.cx, cy: c.cy } : (initial ? initialTarget() : fitTarget())); },
     setCenter(x, y) { touched = true; cancelAnimationFrame(anim); view.cx = x; view.cy = y; applyView(); },
     pan(dx, dy) { touched = true; cancelAnimationFrame(anim); view.cx += dx / view.k; view.cy += dy / view.k; applyView(); },
     setFlow(on) { host.classList.toggle("flow-on", on); },

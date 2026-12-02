@@ -5,7 +5,7 @@
   if (root.dataset.dsMode !== "mcp-app") return;
 
   const PROTOCOL_VERSION = "2026-01-26";
-  const APP_VERSION = root.dataset.dsVersion || "0.4.0";
+  const APP_VERSION = root.dataset.dsVersion || "0.4.1";
   const SUPPORTED_MODES = ["inline", "fullscreen"];
 
   const waitTitle = document.getElementById("ds-wait-title");
