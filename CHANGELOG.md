@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.4.3 (2026-12-03)
+
+- **One Fullscreen button in embeds:** the explorer accepts `?fs=0`, which hides its own Fullscreen button, and the loader always adds it, so a reader sees only the loader's button in the title bar. A plain `<iframe src="map.html?toolbar=min">` still shows the explorer's own button.
+- **`theme="auto"` now matches the page, not the operating system:** the loader walks up from the element (then `body`, then `html`) to the first non-transparent background colour and passes `theme=dark` when it is dark, `theme=light` otherwise; with no background colour it passes nothing, as before. A dark diagram no longer appears on a light site when the visitor's OS is in dark mode.
+
 ## 0.4.2 (2026-12-02)
 
 - **Embeds work in Docusaurus, MkDocs Material and VitePress (tested in each):** the loader now draws inside a shadow

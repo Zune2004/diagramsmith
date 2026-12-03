@@ -33,10 +33,23 @@
   function frameSrc(src, toolbar, theme, tour) {
     const params = new URLSearchParams();
     params.set("toolbar", toolbar);
-    if (theme !== "auto") params.set("theme", theme);
+    params.set("fs", "0");                                      // the loader has its own Fullscreen button
+    if (theme) params.set("theme", theme);
     if (tour) params.set("tour", "1");
     const sep = src.includes("?") ? (src.endsWith("?") || src.endsWith("&") ? "" : "&") : "?";
     return src + sep + params.toString();
+  }
+
+  // theme="auto" follows the page, not the visitor's OS: the first ancestor (then body, then html) with a
+  // non-transparent background decides, so a dark diagram is not dropped onto a light website.
+  function pageTheme(el) {
+    for (let node = el.parentElement; node; node = node.parentElement) {
+      const m = /^rgba?\(\s*(\d+)[,\s]+(\d+)[,\s]+(\d+)(?:[,\s/]+([\d.]+))?\s*\)$/.exec(getComputedStyle(node).backgroundColor);
+      if (!m || (m[4] !== undefined && Number(m[4]) === 0)) continue;   // transparent: keep walking up
+      const lum = (0.299 * +m[1] + 0.587 * +m[2] + 0.114 * +m[3]) / 255;
+      return lum < 0.4 ? "dark" : "light";
+    }
+    return null;
   }
 
   function titleOf(el, src) {
@@ -71,7 +84,8 @@
       style.textContent = CSS;
 
       const toolbar = TOOLBARS.includes(this.getAttribute("toolbar")) ? this.getAttribute("toolbar") : "min";
-      const theme = THEMES.includes(this.getAttribute("theme")) ? this.getAttribute("theme") : "auto";
+      const themeAttr = THEMES.includes(this.getAttribute("theme")) ? this.getAttribute("theme") : "auto";
+      const theme = themeAttr === "auto" ? pageTheme(this) : themeAttr;
       const tour = this.hasAttribute("tour") && !/^(0|false|no)$/i.test(this.getAttribute("tour") || "");
       const title = titleOf(this, src);
       const href = frameSrc(src, toolbar, theme, tour);

@@ -77,9 +77,10 @@ after(async () => {
   fs.rmSync(TMP, { recursive: true, force: true });
 });
 
-async function open(url, viewport = { width: 1200, height: 800 }) {
+async function open(url, viewport = { width: 1200, height: 800 }, colorScheme = null) {
   const page = await browser.newPage();
   await page.setViewport(viewport);
+  if (colorScheme) await page.emulateMediaFeatures([{ name: "prefers-color-scheme", value: colorScheme }]);
   const errors = [];
   page.on("pageerror", (e) => errors.push(`pageerror: ${e.message}`));
   page.on("console", (m) => m.type() === "error" && errors.push(`console.error: ${m.text()}`));
@@ -263,6 +264,84 @@ test("the loader creates one sandboxed iframe per element with the right src and
   }
 });
 
+test("the loader always sends fs=0 and the explorer hides its own Fullscreen button for it, while ?toolbar=min alone shows it", async () => {
+  const { page, errors } = await open(pathToFileURL(files.page).href);
+  try {
+    await page.waitForFunction(() => [...document.querySelectorAll("diagramsmith-explorer")].flatMap((e) => [...(e.shadowRoot?.querySelectorAll("iframe") || [])]).length === 2);
+    const sent = await page.evaluate(() =>
+      [...document.querySelectorAll("diagramsmith-explorer")].map((el) => {
+        const src = new URL(el.shadowRoot.querySelector("iframe").getAttribute("src"), location.href);
+        return src.searchParams.get("fs");
+      })
+    );
+    assert.deepEqual(sent, ["0", "0"], "every loader iframe must carry fs=0");
+    assert.deepEqual(errors, []);
+  } finally {
+    await page.close();
+  }
+
+  const embedUrl = pathToFileURL(files.embed).href;
+  const hidden = await open(embedUrl + "?toolbar=min&fs=0");
+  try {
+    await hidden.page.waitForFunction("window.__ix && window.__ix.ready", { timeout: 20000 });
+    assert.equal(await hidden.page.evaluate(visible("b-fullscreen")), false, "fs=0 must hide the explorer's Fullscreen button");
+    assert.equal(await hidden.page.evaluate(visible("b-fit")), true, "the rest of the min toolbar stays");
+    assert.deepEqual(hidden.errors, []);
+  } finally {
+    await hidden.page.close();
+  }
+
+  const plain = await open(embedUrl + "?toolbar=min");
+  try {
+    await plain.page.waitForFunction("window.__ix && window.__ix.ready", { timeout: 20000 });
+    assert.equal(await plain.page.evaluate(visible("b-fullscreen")), true, "a plain iframe keeps the explorer's own Fullscreen button");
+    assert.deepEqual(plain.errors, []);
+  } finally {
+    await plain.page.close();
+  }
+
+  const other = await open(embedUrl + "?toolbar=min&fs=1");
+  try {
+    await other.page.waitForFunction("window.__ix && window.__ix.ready", { timeout: 20000 });
+    assert.equal(await other.page.evaluate(visible("b-fullscreen")), true, "any fs value other than 0 is ignored");
+    assert.deepEqual(other.errors, []);
+  } finally {
+    await other.page.close();
+  }
+});
+
+test("theme=auto takes the page's background colour and passes nothing when the page has no background", async () => {
+  const autoPage = (name, css) => {
+    const file = path.join(TMP, name);
+    fs.writeFileSync(
+      file,
+      `<!doctype html><html lang="en"><head><meta charset="utf-8"><title>${name}</title>${css ? `<style>${css}</style>` : ""}</head><body>
+<diagramsmith-explorer src="tiny.html" toolbar="none" theme="auto" title="Auto theme"></diagramsmith-explorer>
+<script src="diagramsmith-embed.js"></script></body></html>`
+    );
+    return file;
+  };
+
+  const themeOf = async (file) => {
+    const { page, errors } = await open(pathToFileURL(file).href);
+    try {
+      await page.waitForFunction(() => document.querySelector("diagramsmith-explorer")?.shadowRoot?.querySelector("iframe"));
+      const theme = await page.evaluate(() => {
+        const frame = document.querySelector("diagramsmith-explorer").shadowRoot.querySelector("iframe");
+        return new URL(frame.getAttribute("src"), location.href).searchParams.get("theme");
+      });
+      assert.deepEqual(errors, []);
+      return theme;
+    } finally {
+      await page.close();
+    }
+  };
+
+  assert.equal(await themeOf(autoPage("auto-light.html", "body { background: #fff; }")), "light");
+  assert.equal(await themeOf(autoPage("auto-dark.html", "body { background: #111; }")), "dark");
+  assert.equal(await themeOf(autoPage("auto-none.html", "")), null, "no opaque background anywhere means no theme parameter");
+});
+
 test("embed-script copies the loader to a folder", async () => {
   const dir = path.join(TMP, "copied-loader");
   runCli(["embed-script", "-o", dir]);
@@ -336,7 +415,7 @@ test("docs/index.html and docs/embed work offline with no external scripts, font
   assert.ok(html.includes('src="embed/checkout.html"'));
   assert.ok(html.includes('toolbar="none"'));
 
-  const { page, errors } = await open(pathToFileURL(index).href, { width: 1200, height: 900 });
+  const { page, errors } = await open(pathToFileURL(index).href, { width: 1200, height: 900 }, "light");   // the demo page follows the OS; pin it so theme=auto can be asserted exactly
   try {
     await page.waitForFunction(() => [...document.querySelectorAll("diagramsmith-explorer")].flatMap((e) => [...(e.shadowRoot?.querySelectorAll("iframe") || [])]).length === 2, { timeout: 20000 });
     for (const el of await page.$$("diagramsmith-explorer >>> iframe")) {
@@ -346,7 +425,10 @@ test("docs/index.html and docs/embed work offline with no external scripts, font
     const modes = await page.evaluate(() =>
       [...[...document.querySelectorAll("diagramsmith-explorer")].flatMap((e) => [...(e.shadowRoot?.querySelectorAll("iframe") || [])])].map((f) => f.getAttribute("src"))
     );
-    assert.deepEqual(modes, ["embed/checkout.html?toolbar=min", "embed/checkout.html?toolbar=none&tour=1"]);
+    assert.deepEqual(modes, [
+      "embed/checkout.html?toolbar=min&fs=0&theme=light",
+      "embed/checkout.html?toolbar=none&fs=0&theme=light&tour=1",
+    ]);
     assert.match(html, /<link\b[^>]*rel=["']icon["'][^>]*href=["']data:image\/svg\+xml/i, "docs/index.html must include an inline SVG favicon data URI");
     assert.deepEqual(errors, []);
   } finally {

@@ -67,7 +67,7 @@ You can place as many elements on a page as you like; each gets its own sandboxe
 | `title` | Visible title and the iframe's accessible name. Defaults to the file name. |
 | `height` | Frame height in pixels. Without it the frame keeps a 16:10 aspect ratio. |
 | `toolbar` | `full`, `min` (default) or `none`. |
-| `theme` | `auto` (default, follows the viewer), `light` or `dark`. |
+| `theme` | `auto` (default), `light` or `dark`. `auto` reads the page's first non-transparent background colour and picks `dark` for a dark page, `light` otherwise; with no background colour the viewer decides from the visitor's OS. |
 | `tour` | Add `tour` to start the guided tour when the page loads. |
 
 ### With a plain iframe
@@ -95,6 +95,7 @@ The embedded file also reads URL parameters, so one file can serve several pages
 | `toolbar` | `none`, `min`, `full` | Overrides the built-in toolbar mode. |
 | `theme` | `light`, `dark` | Forces the page theme. |
 | `tour` | `1` | Starts the guided tour. |
+| `fs` | `0` | Hides the explorer's own Fullscreen button, for a host page that draws one (the loader always sends it). |
 
 Unknown or invalid values are ignored; the page still loads.
 

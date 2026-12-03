@@ -1487,7 +1487,7 @@ function applyEmbedOptions() {
   const theme = q.get("theme");
   if (theme === "light" || theme === "dark") setTheme(theme, false);
   if (EMBED.fullUrl) { const a = $("#b-fullview"); a.href = EMBED.fullUrl; a.hidden = false; }
-  if (rootEl.dataset.toolbar !== "none") $("#b-fullscreen").hidden = false;
+  if (rootEl.dataset.toolbar !== "none" && q.get("fs") !== "0") $("#b-fullscreen").hidden = false;   // fs=0: a host page (the loader) draws its own Fullscreen button
   if (q.get("tour") === "1") {
     if (nested && D.story.length) storyStart(0);
     else if (activeMain().doc.steps.length) stepsStart();

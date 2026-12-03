@@ -134,7 +134,7 @@ export function getToolsForClient(uiEnabled) {
   });
 }
 
-export function buildMcpShellHtml(version = "0.4.2") {
+export function buildMcpShellHtml(version = "0.4.3") {
   const readViewer = (file) => fs.readFileSync(path.join(VIEWER_DIR, file), "utf8");
   const escAttr = (s) => String(s).replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
   const waitMarkup =
@@ -405,7 +405,7 @@ export async function startMcpServer() {
                 },
               },
             },
-            serverInfo: { name: "diagramsmith", version: pkg.version || "0.4.2" },
+            serverInfo: { name: "diagramsmith", version: pkg.version || "0.4.3" },
           },
         });
       }
@@ -457,7 +457,7 @@ export async function startMcpServer() {
             {
               uri: UI_RESOURCE_URI,
               mimeType: UI_MIME_TYPE,
-              text: buildMcpShellHtml(pkg.version || "0.4.2"),
+              text: buildMcpShellHtml(pkg.version || "0.4.3"),
               _meta: UI_RESOURCE_META,
             },
           ],
