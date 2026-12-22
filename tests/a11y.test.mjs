@@ -107,6 +107,64 @@ test("prefers-reduced-motion stops transitions and looping animations", () =>
     assert.deepEqual(s.running, [], "a flow line or drill ring is still animating");
   }, [{ name: "prefers-reduced-motion", value: "reduce" }]));
 
+test("contents drawer drives aria-expanded and aria-controls on #b-toc", () =>
+  withPage(async (page) => {
+    const state = () => page.evaluate(() => {
+      const b = document.getElementById("b-toc");
+      const controls = b.getAttribute("aria-controls");
+      return { open: document.documentElement.classList.contains("toc-open"), expanded: b.getAttribute("aria-expanded"), pressed: b.getAttribute("aria-pressed"), controls, controlsExists: !!controls && !!document.getElementById(controls) };
+    });
+    if ((await state()).open) await page.click("#b-toc");
+    let s = await state();
+    assert.equal(s.open, false, "drawer should start closed for this test");
+    assert.equal(s.expanded, "false", "closed drawer must set aria-expanded=false");
+    assert.equal(s.pressed, null, "#b-toc must not use aria-pressed any more");
+    assert.equal(s.controls, "toc", "#b-toc must control the drawer via aria-controls");
+    assert.equal(s.controlsExists, true, "aria-controls must point at an existing element id");
+    await page.click("#b-toc");
+    s = await state();
+    assert.equal(s.open, true, "clicking #b-toc should open the drawer");
+    assert.equal(s.expanded, "true", "open drawer must set aria-expanded=true");
+    await page.click("#b-toc");
+    s = await state();
+    assert.equal(s.open, false, "clicking #b-toc again should close the drawer");
+    assert.equal(s.expanded, "false", "closing with the button must set aria-expanded=false");
+    await page.click("#b-toc");
+    await page.focus("#toc-close");
+    await page.keyboard.press("Escape");
+    s = await state();
+    assert.equal(s.open, false, "Escape should close the drawer");
+    assert.equal(s.expanded, "false", "closing with Escape must set aria-expanded=false");
+  }));
+
+test("a click outside a drill badge's visible circle still opens the nested diagram", () =>
+  withPage(async (page) => {
+    const sizes = await page.evaluate(() => [...document.querySelectorAll("#stage .vhost .ix-badge")].map((b) => {
+      const hit = b.querySelector(".ix-hh"), r = hit && hit.getBoundingClientRect();
+      return { badge: b.dataset.badge, w: r ? r.width : 0, h: r ? r.height : 0 };
+    }));
+    assert.ok(sizes.length > 0, "expected in-diagram badges");
+    for (const s of sizes) assert.ok(s.w >= 24 && s.h >= 24, `${s.badge} badge hit area is ${s.w}x${s.h}, under 24x24 at zoom 1`);
+
+    for (let i = 0; i < 3; i++) { await page.click("#b-out"); await sleep(360); }   // k ~ 0.512: the visible circle is now under 9 px
+    const geo = await page.evaluate(() => {
+      for (const b of document.querySelectorAll('#stage .vhost .ix-badge[data-badge="drill"]')) {
+        const vis = b.querySelector("circle:not(.ix-ring):not(.ix-hh)"), hit = b.querySelector(".ix-hh");
+        const vr = vis.getBoundingClientRect(), hr = hit.getBoundingClientRect();
+        const cx = vr.left + vr.width / 2, cy = vr.top + vr.height / 2;
+        if (cx > 40 && cy > 40 && cx < innerWidth - 40 && cy < innerHeight - 40) return { cx, cy, visible: vr.width / 2, hit: hr.width / 2 };
+      }
+      return null;
+    });
+    assert.ok(geo, "expected a drill badge inside the viewport");
+    assert.ok(geo.visible < 9, `visible drill circle radius ${geo.visible} is not under the 9 px offset`);
+    assert.ok(geo.hit > 9.5, `drill hit radius ${geo.hit} does not reach the 9 px offset`);
+    await page.mouse.click(geo.cx + 9, geo.cy);                                     // outside the visible circle, inside the hit area
+    await page.waitForFunction("window.__ix.stack() === 2", { timeout: 10000 });
+    const crumbs = await page.evaluate(() => document.querySelectorAll("#crumbs button").length);
+    assert.ok(crumbs >= 1, "expected a breadcrumb after drilling into the nested diagram");
+  }));
+
 test("breadcrumb and step-dot hit targets reach 24x24", () =>
   withPage(async (page) => {
     await page.evaluate(() => document.getElementById("b-steps").click());

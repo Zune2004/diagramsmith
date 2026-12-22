@@ -229,6 +229,9 @@ function createView(host, docId, o, styleId = curStyleId) {
       const big = b.kind === "drill", rad = big ? 15 : 11;
       const d = { expand: "M-5 0H5M0 -5V5", collapse: "M-5 0H5", drill: "M-5.5 -5.5L5.5 5.5M5.5 -4.5V5.5H-4.5" }[b.kind];
       el.append(Object.assign(document.createElementNS(SVGNS, "title"), { textContent: b.title }));
+      const hit = document.createElementNS(SVGNS, "circle");                    // invisible target: at least 24x24 CSS px at zoom 1, drawn behind the visible circle
+      hit.setAttribute("class", "ix-hh"); hit.setAttribute("r", String(big ? 20 : 12)); hit.setAttribute("pointer-events", "all");
+      el.append(hit);
       if (big) { const ring = document.createElementNS(SVGNS, "circle"); ring.setAttribute("class", "ix-ring"); ring.setAttribute("r", String(rad)); el.append(ring); }
       const circ = document.createElementNS(SVGNS, "circle"); circ.setAttribute("r", String(rad)); el.append(circ);
       const p = document.createElementNS(SVGNS, "path"); p.setAttribute("d", d); el.append(p);
@@ -1261,7 +1264,7 @@ function markToc() {
 function setToc(on, persist = true) {
   rootEl.classList.toggle("toc-open", on);
   $("#toc").setAttribute("aria-hidden", String(!on));
-  $("#b-toc").setAttribute("aria-pressed", String(on));
+  $("#b-toc").setAttribute("aria-expanded", String(on));
   if (persist) store.set(tocKey, on ? "1" : "0");
   if (mainStack.length) activeMain().layout();
 }

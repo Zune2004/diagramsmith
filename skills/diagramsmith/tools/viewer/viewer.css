@@ -44,6 +44,7 @@ button, input, summary { font: inherit; color: inherit; }
 .vhost .ix-badge:hover circle { transform: scale(1.18); }
 .vhost .ix-badge path { fill: none; stroke: #fff; stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; pointer-events: none; }
 .vhost .ix-badge[data-badge="drill"] circle { fill: var(--ix-accent2, #6741d9); }
+.vhost .ix-badge .ix-hh { fill: transparent; stroke: none; pointer-events: all; }
 /* animated flow: dashes travel along each arrow in its direction */
 .vhost .ix-flowline { display: none; fill: none; stroke: var(--ix-accent, #3b5bdb); stroke-width: 3.5; stroke-linecap: round; stroke-dasharray: 3 14;
   pointer-events: none; animation: ix-dash .8s linear infinite; }
@@ -260,7 +261,7 @@ html.no-pulse .vhost .ix-ring { display: none; }
 #b-toc { min-height: 32px; padding: 4px 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--surface); cursor: pointer; white-space: nowrap; }
 #b-toc:hover { background: var(--chip); }
 #b-toc[hidden] { display: none; }
-#b-toc[aria-pressed="true"] { background: var(--chip); }
+#b-toc[aria-expanded="true"] { background: var(--chip); }
 #toc-n { display: inline-block; min-width: 20px; padding: 0 6px; margin-left: 4px; border-radius: 999px; background: var(--accent); color: var(--accent-ink); font-size: 12px; text-align: center; }
 #toc { position: fixed; z-index: 6; left: 12px; top: var(--top); bottom: 12px; width: 252px; display: flex; flex-direction: column; overflow: hidden;
   background: var(--surface); border: 1px solid var(--line); border-radius: var(--r); box-shadow: var(--shadow);
