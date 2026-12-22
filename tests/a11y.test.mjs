@@ -111,7 +111,8 @@ test("breadcrumb and step-dot hit targets reach 24x24", () =>
   withPage(async (page) => {
     await page.evaluate(() => document.getElementById("b-steps").click());
     await page.waitForFunction(() => document.querySelectorAll("#st-dots button").length > 0, { timeout: 10000 });
-    await sleep(350);
+    // wait until the bar has finished sliding in (same position on two polls, inside the viewport); a fixed sleep was too short on slow CI runners
+    await page.waitForFunction(() => { const r = document.querySelector("#st-dots button").getBoundingClientRect(), same = window.__dotTop === r.top; window.__dotTop = r.top; return same && r.top >= 0 && r.bottom <= innerHeight; }, { polling: 100, timeout: 10000 });
     const dots = await page.evaluate(() => [...document.querySelectorAll("#st-dots button")].map((b) => {
       const r = b.getBoundingClientRect(), cx = r.left + r.width / 2, cy = r.top + r.height / 2;
       return { label: b.getAttribute("aria-label"), centre: document.elementFromPoint(cx, cy) === b, above: document.elementFromPoint(cx, cy - 8) === b, below: document.elementFromPoint(cx, cy + 8) === b };
