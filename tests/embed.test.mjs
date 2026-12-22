@@ -92,6 +92,27 @@ const visible = (id) =>
   `(() => { const e = document.getElementById(${JSON.stringify(id)}); if (!e) return false;
     return !e.hidden && getComputedStyle(e).display !== "none" && e.getBoundingClientRect().width > 0; })()`;
 
+async function frameSrcFor(cases) {
+  const { page } = await open(pathToFileURL(files.page).href);
+  try {
+    return await page.evaluate(
+      (cases) =>
+        cases.map(({ src, attrs }) => {
+          const el = document.createElement("diagramsmith-explorer");
+          el.setAttribute("src", src);
+          for (const [name, value] of Object.entries(attrs || {})) el.setAttribute(name, value);
+          document.body.appendChild(el);
+          const out = el.shadowRoot.querySelector("iframe").getAttribute("src");
+          el.remove();
+          return out;
+        }),
+      cases
+    );
+  } finally {
+    await page.close();
+  }
+}
+
 test("interactive --embed writes one style, a min toolbar and at most 40% of the --styles all size", async () => {
   const embedSize = fs.statSync(files.embed).size;
   const allSize = fs.statSync(files.all).size;
@@ -216,6 +237,67 @@ test("the loader leaves the page's own markup inside the element untouched (no h
   } finally {
     await page.close();
   }
+});
+
+test("frameSrc moves the options into the query and keeps a #hash deep link at the end", async () => {
+  const [result] = await frameSrcFor([
+    { src: "map.html#doc=d1", attrs: { toolbar: "min", theme: "dark", tour: "1" } },
+  ]);
+  assert.equal(result, "map.html?toolbar=min&fs=0&theme=dark&tour=1#doc=d1");
+});
+
+test("frameSrc keeps a hash at the end while replacing options in the src's query", async () => {
+  const [result] = await frameSrcFor([
+    { src: "map.html?toolbar=full&x=1#doc=d1", attrs: { toolbar: "min", theme: "dark" } },
+  ]);
+  assert.equal(result, "map.html?toolbar=min&x=1&fs=0&theme=dark#doc=d1");
+});
+
+test("frameSrc replaces the src's own toolbar and theme once and keeps its other params", async () => {
+  const [result] = await frameSrcFor([
+    { src: "map.html?toolbar=full&theme=light&x=1", attrs: { toolbar: "min", theme: "dark" } },
+  ]);
+  assert.equal(result, "map.html?toolbar=min&theme=dark&x=1&fs=0");
+  const params = new URLSearchParams(result.slice(result.indexOf("?") + 1));
+  assert.equal(params.get("toolbar"), "min");
+  assert.equal(params.get("theme"), "dark");
+  assert.equal(params.get("fs"), "0");
+  assert.equal(params.get("x"), "1");
+  assert.deepEqual([...params.keys()].sort(), ["fs", "theme", "toolbar", "x"]);
+});
+
+test("frameSrc gives map.html?, map.html?a=b& and a plain map.html each a single valid query", async () => {
+  const results = await frameSrcFor([
+    { src: "map.html?", attrs: { toolbar: "min" } },
+    { src: "map.html?a=b&", attrs: { toolbar: "min" } },
+    { src: "map.html", attrs: { toolbar: "min" } },
+  ]);
+  assert.deepEqual(results, [
+    "map.html?toolbar=min&fs=0",
+    "map.html?a=b&toolbar=min&fs=0",
+    "map.html?toolbar=min&fs=0",
+  ]);
+  for (const result of results) {
+    assert.equal(result.split("?").length, 2);
+    assert.equal(result.split("&").includes(""), false);
+  }
+});
+
+test("frameSrc keeps the src's existing theme when the loader has no theme", async () => {
+  const [result] = await frameSrcFor([
+    { src: "map.html?theme=light", attrs: { toolbar: "min" } },
+  ]);
+  assert.equal(result, "map.html?theme=light&toolbar=min&fs=0");
+  const params = new URLSearchParams(result.slice(result.indexOf("?") + 1));
+  assert.equal(params.get("theme"), "light");
+  assert.equal([...params.keys()].filter((key) => key === "theme").length, 1);
+});
+
+test("frameSrc keeps the src's existing tour when the loader has no tour", async () => {
+  const [result] = await frameSrcFor([
+    { src: "map.html?tour=1", attrs: { toolbar: "min" } },
+  ]);
+  assert.equal(result, "map.html?tour=1&toolbar=min&fs=0");
 });
 
 test("the loader creates one sandboxed iframe per element with the right src and params, a title and a noscript link", async () => {

@@ -29,15 +29,19 @@
 :host(:fullscreen) .ds-embed-frame { flex: 1; padding-top: 0; }
 `;
 
-  // Join the loader's options onto the file's own URL, keeping any query it already has.
+  // Join the loader's options onto the file's own URL, keeping other query params and any #hash.
   function frameSrc(src, toolbar, theme, tour) {
-    const params = new URLSearchParams();
+    const hashAt = src.indexOf("#");
+    const hash = hashAt >= 0 ? src.slice(hashAt) : "";
+    const withoutHash = hashAt >= 0 ? src.slice(0, hashAt) : src;
+    const queryAt = withoutHash.indexOf("?");
+    const file = queryAt >= 0 ? withoutHash.slice(0, queryAt) : withoutHash;
+    const params = new URLSearchParams(queryAt >= 0 ? withoutHash.slice(queryAt + 1) : "");
     params.set("toolbar", toolbar);
     params.set("fs", "0");                                      // the loader has its own Fullscreen button
     if (theme) params.set("theme", theme);
     if (tour) params.set("tour", "1");
-    const sep = src.includes("?") ? (src.endsWith("?") || src.endsWith("&") ? "" : "&") : "?";
-    return src + sep + params.toString();
+    return `${file}?${params.toString()}${hash}`;
   }
 
   // theme="auto" follows the page, not the visitor's OS: the first ancestor (then body, then html) with a
