@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.4.4 (unreleased)
+
+- **Finds a browser on more systems:** besides the fixed paths, `findChrome` now looks for `google-chrome-stable`, `chromium`, `chromium-browser`, `microsoft-edge` and `brave-browser` on `PATH` (and `chrome.exe`/`msedge.exe` on Windows), checks the snap and flatpak Chromium, and falls back to a Chrome downloaded by Puppeteer (`~/.cache/puppeteer`, or `PUPPETEER_CACHE_DIR`). An explicit `CHROME_PATH` still wins and is never second-guessed.
+- **Embed loader:** a `src` with a `#hash` deep link (`map.html#doc=d1`) keeps working (the options used to end up inside the hash), and the element's own `toolbar`, `theme` and `tour` attributes now win over the same parameters already present in the `src` query.
+- **Explorer accessibility:** Escape closes the shortcut overlay, the contents drawer and the Export menu and returns focus to the control that opened them; the details panel is announced politely when its text changes; `prefers-reduced-motion` stops transitions and the looping flow and drill animations; breadcrumb and step-dot hit areas reach 24x24 CSS px. The embed docs now say the outline is for crawlers only once the explorer starts.
+- **Skill is 40% smaller:** the style and interactive sections of `SKILL.md` moved to `references/styles.md` and `references/interactive.md`, which the agent opens only when the user asks for them.
+- **Dependencies:** the tools lockfile is refreshed (`npm audit` reports 0 vulnerabilities; dompurify and ws were flagged).
+
 ## 0.4.3 (2026-12-03)
 
 - **One Fullscreen button in embeds:** the explorer accepts `?fs=0`, which hides its own Fullscreen button, and the loader always adds it, so a reader sees only the loader's button in the title bar. A plain `<iframe src="map.html?toolbar=min">` still shows the explorer's own button.
