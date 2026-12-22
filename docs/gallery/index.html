@@ -1,0 +1,49 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>diagramsmith — example gallery</title>
+<meta name="description" content="Interactive architecture diagram examples built with diagramsmith.">
+<style>
+  :root { color-scheme: light dark; --ink: #1b1d21; --muted: #5b636f; --line: #dcdfe4; --accent: #3b5bdb; --bg: #ffffff; --card-bg: #f8f9fb; --card-border: #e8eaef; }
+  @media (prefers-color-scheme: dark) {
+    :root { --ink: #ececee; --muted: #9aa1ad; --line: #2e3138; --accent: #8da2fb; --bg: #121212; --card-bg: #1a1c20; --card-border: #2e3138; }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; padding: 32px 20px 64px; background: var(--bg); color: var(--ink); font: 16px/1.55 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+  main { max-width: 960px; margin: 0 auto; }
+  h1 { margin: 0 0 6px; font-size: 34px; line-height: 1.15; }
+  .pitch { margin: 0 0 28px; font-size: 18px; color: var(--muted); }
+  .cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 16px; }
+  .card { padding: 20px; background: var(--card-bg); border: 1px solid var(--card-border); border-radius: 10px; }
+  .card h2 { margin: 0 0 8px; font-size: 19px; }
+  .card p { margin: 0 0 12px; color: var(--muted); font-size: 15px; }
+  .card a { font-weight: 600; color: var(--accent); text-decoration: none; }
+  .card a:hover { text-decoration: underline; }
+</style>
+</head>
+<body>
+<main>
+  <h1>diagramsmith — example gallery</h1>
+  <p class="pitch">Three interactive architecture diagrams you can explore: hover to trace connections, click for details, use the Steps button for a guided walkthrough, and drill into nested diagrams where available.</p>
+  <div class="cards">
+    <article class="card">
+      <h2>Kubernetes deployment</h2>
+      <p>A generic Kubernetes deployment with ingress, service, deployment, pods, ConfigMap, Secret, and HorizontalPodAutoscaler; drill into the deployment rollout to see ReplicaSet transitions.</p>
+      <a href="./k8s-deploy.html">Open diagram →</a>
+    </article>
+    <article class="card">
+      <h2>ETL pipeline</h2>
+      <p>An end-to-end data pipeline from sources through a message queue, streaming transform, warehouse, and dashboards; drill into the transform stage to see parse, enrich, aggregate, and validate steps.</p>
+      <a href="./etl-pipeline.html">Open diagram →</a>
+    </article>
+    <article class="card">
+      <h2>Incident response</h2>
+      <p>A guided incident response flow from alert and on-call triage through mitigation, communication, root cause resolution, and blameless postmortem; steps only, no nested diagrams.</p>
+      <a href="./incident-response.html">Open diagram →</a>
+    </article>
+  </div>
+</main>
+</body>
+</html>

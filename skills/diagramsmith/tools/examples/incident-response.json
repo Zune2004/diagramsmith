@@ -1,0 +1,40 @@
+{
+  "title": "Incident response",
+  "subtitle": "Alert, on-call, triage, mitigate, communicate, postmortem; guided steps only, no drill",
+  "direction": "TB",
+  "nodes": [
+    {"id": "monitoring", "label": "Monitoring &\nalerting", "color": "red", "shape": "ellipse", "tooltip": "Detects anomalies and fires alerts", "detail": "Metrics, logs, and traces feed alerting rules. When a threshold breaches, an alert routes to the on-call engineer via pager."},
+    {"id": "oncall", "label": "On-call\nengineer", "color": "orange", "tooltip": "First responder acknowledges alert", "detail": "The on-call engineer receives the page, acknowledges within the SLA, and begins initial assessment of the firing alert."},
+    {"id": "triage", "label": "Triage &\nassessment", "color": "violet", "shape": "diamond", "tooltip": "Is this a real incident?", "detail": "The responder checks dashboards, logs, and recent changes to determine severity, blast radius, and whether to escalate."},
+    {"id": "incident", "label": "Incident\ndeclared", "color": "red", "tooltip": "Formal incident channel opened", "detail": "A dedicated channel (Slack, Teams, or bridge) is created. Stakeholders are notified. The incident commander takes charge."},
+    {"id": "mitigate", "label": "Mitigate &\nstabilize", "color": "blue", "tooltip": "Apply immediate fixes or workarounds", "detail": "The team applies quick mitigations: rollback, feature flag disable, traffic shift, or capacity increase to stop user impact."},
+    {"id": "communicate", "label": "Communicate\nstatus", "color": "teal", "tooltip": "Internal and external updates", "detail": "Regular status updates go to leadership, support, and customers. A public status page reflects current state and ETA."},
+    {"id": "resolve", "label": "Root cause &\nresolve", "color": "green", "shape": "diamond", "tooltip": "Confirm the underlying cause", "detail": "After stabilization, the team identifies the root cause, applies the permanent fix, and verifies the system returns to normal."},
+    {"id": "postmortem", "label": "Postmortem &\nfollow-ups", "color": "gray", "tooltip": "Blameless review and action items", "detail": "A written postmortem captures timeline, impact, root cause, and action items. Action items are tracked to completion."}
+  ],
+  "edges": [
+    {"from": "monitoring", "to": "oncall", "label": "pages"},
+    {"from": "oncall", "to": "triage", "label": "assesses"},
+    {"from": "triage", "to": "incident", "label": "yes, escalate"},
+    {"from": "triage", "to": "oncall", "label": "no, false alarm", "style": "dashed"},
+    {"from": "incident", "to": "mitigate", "label": "starts"},
+    {"from": "mitigate", "to": "communicate", "label": "updates"},
+    {"from": "mitigate", "to": "resolve", "label": "investigates"},
+    {"from": "resolve", "to": "communicate", "label": "resolved"},
+    {"from": "resolve", "to": "postmortem", "label": "documents"}
+  ],
+  "groups": [
+    {"id": "detection", "label": "Detection", "nodes": ["monitoring", "oncall"], "color": "red", "detail": "Alert fires and the first responder engages."},
+    {"id": "response", "label": "Response", "nodes": ["triage", "incident", "mitigate", "communicate"], "color": "violet", "detail": "Assessment, declaration, mitigation, and coordinated communication."},
+    {"id": "closure", "label": "Closure", "nodes": ["resolve", "postmortem"], "color": "green", "detail": "Root cause confirmed, permanent fix applied, lessons captured."}
+  ],
+  "steps": [
+    {"title": "Alert fires and on-call engages", "text": "Monitoring detects an anomaly and pages the **on-call engineer**, who acknowledges and opens the investigation.", "nodes": ["monitoring", "oncall"], "edges": [["monitoring", "oncall"]]},
+    {"title": "Triage determines severity", "text": "The responder checks dashboards and recent changes at **triage** to decide: real incident or false alarm.", "nodes": ["oncall", "triage"], "edges": [["oncall", "triage"]]},
+    {"title": "Incident declared, channel opened", "text": "A real incident triggers a formal **incident channel**; the incident commander coordinates responders and notifies stakeholders.", "nodes": ["triage", "incident"], "edges": [["triage", "incident"]]},
+    {"title": "Mitigation stops user impact", "text": "The team applies immediate mitigations—rollback, feature flag, traffic shift, or scaling—to **stabilize** the system.", "nodes": ["incident", "mitigate"], "edges": [["incident", "mitigate"]]},
+    {"title": "Status communicated continuously", "text": "Regular updates flow to **leadership, support, and customers** via the incident channel and public status page.", "nodes": ["mitigate", "communicate"], "edges": [["mitigate", "communicate"]]},
+    {"title": "Root cause found and fixed", "text": "After stabilization, the team identifies the **root cause**, applies the permanent fix, and verifies normal operation.", "nodes": ["mitigate", "resolve"], "edges": [["mitigate", "resolve"]]},
+    {"title": "Postmortem captures lessons", "text": "A blameless **postmortem** documents the timeline, impact, root cause, and action items tracked to completion.", "nodes": ["resolve", "postmortem"], "edges": [["resolve", "postmortem"]]}
+  ]
+}

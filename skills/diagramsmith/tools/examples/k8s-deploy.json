@@ -1,0 +1,48 @@
+{
+  "title": "Kubernetes deployment",
+  "subtitle": "Ingress, service, deployment, pods, config, secret, autoscaler; drill into the deployment rollout",
+  "direction": "TB",
+  "nodes": [
+    {"id": "ingress", "label": "Ingress\nController", "color": "blue", "tooltip": "Routes external traffic to services", "detail": "The ingress controller terminates TLS and routes HTTP requests to the appropriate Kubernetes service based on host and path rules."},
+    {"id": "service", "label": "Service\n(ClusterIP)", "color": "violet", "tooltip": "Stable virtual IP for the pod set", "detail": "A ClusterIP service provides a stable IP and DNS name that load-balances across all ready pods matching its label selector."},
+    {"id": "deployment", "label": "Deployment", "color": "blue", "tooltip": "Manages replica sets and rollouts", "detail": "The deployment controller creates and manages ReplicaSets, performs rolling updates, and supports rollback to previous revisions.", "drill": {
+      "title": "Deployment rollout",
+      "direction": "LR",
+      "nodes": [
+        {"id": "rs-old", "label": "Old ReplicaSet\n(2/3 ready)", "color": "gray", "detail": "The previous revision. Pods drain gracefully as new ones become ready."},
+        {"id": "rs-new", "label": "New ReplicaSet\n(3/3 ready)", "color": "green", "detail": "The new revision scales up. The deployment waits for readiness probes before shifting traffic."},
+        {"id": "rollout", "label": "Rollout\ncontroller", "color": "orange", "shape": "diamond", "tooltip": "Max surge 25%, max unavailable 25%"},
+        {"id": "pod-template", "label": "Pod template\n(image:v2.1)", "color": "teal", "detail": "Defines the container spec: image, ports, env, resources, probes, and volume mounts."}
+      ],
+      "edges": [
+        {"from": "rs-old", "to": "rollout", "label": "scale down"},
+        {"from": "rollout", "to": "rs-new", "label": "scale up"},
+        {"from": "pod-template", "to": "rs-new", "label": "creates"}
+      ]
+    }},
+    {"id": "pods", "label": "Pods\n(3 replicas)", "color": "green", "shape": "ellipse", "tooltip": "Application containers running the workload", "detail": "Each pod runs one or more containers sharing network and storage. The deployment ensures the desired replica count matches ready pods."},
+    {"id": "config", "label": "ConfigMap", "color": "yellow", "tooltip": "Non-secret configuration data", "detail": "Holds configuration files, command-line arguments, and environment variables that the application reads at startup."},
+    {"id": "secret", "label": "Secret", "color": "red", "tooltip": "Sensitive data (keys, passwords)", "detail": "Stores TLS certificates, database passwords, and API tokens. Mounted as files or exposed as environment variables."},
+    {"id": "hpa", "label": "HorizontalPod\nAutoscaler", "color": "orange", "tooltip": "Scales replicas based on CPU/memory", "detail": "Monitors resource metrics and adjusts the deployment's replica count between min and max bounds to match target utilization."}
+  ],
+  "edges": [
+    {"from": "ingress", "to": "service", "label": "routes to"},
+    {"from": "service", "to": "pods", "label": "load-balances"},
+    {"from": "deployment", "to": "pods", "label": "manages"},
+    {"from": "config", "to": "pods", "label": "mounts as env/files"},
+    {"from": "secret", "to": "pods", "label": "mounts as env/files"},
+    {"from": "hpa", "to": "deployment", "label": "scales replicas"}
+  ],
+  "groups": [
+    {"id": "control-plane", "label": "Control plane", "nodes": ["deployment", "hpa"], "color": "blue", "detail": "Controllers that observe and mutate cluster state to match desired spec."},
+    {"id": "data-plane", "label": "Data plane", "nodes": ["ingress", "service", "pods", "config", "secret"], "color": "green", "detail": "Components that handle or configure runtime traffic and workload execution."}
+  ],
+  "steps": [
+    {"title": "Traffic enters the cluster", "text": "The **Ingress Controller** terminates TLS and routes the request to the Service.", "nodes": ["ingress", "service"], "edges": [["ingress", "service"]]},
+    {"title": "Service load-balances to pods", "text": "The ClusterIP **Service** forwards the request to one of the ready **Pods**.", "nodes": ["service", "pods"], "edges": [["service", "pods"]]},
+    {"title": "Deployment manages the pod set", "text": "The **Deployment** controller ensures the desired number of replicas are running and healthy.", "nodes": ["deployment", "pods"], "edges": [["deployment", "pods"]]},
+    {"title": "Configuration injected at startup", "text": "Pods read **ConfigMap** and **Secret** data as environment variables or mounted files.", "nodes": ["config", "secret", "pods"], "edges": [["config", "pods"], ["secret", "pods"]]},
+    {"title": "Autoscaler adjusts capacity", "text": "The **HPA** watches CPU and memory, then scales the Deployment's replica count up or down.", "nodes": ["hpa", "deployment"], "edges": [["hpa", "deployment"]]},
+    {"title": "Rollout replaces pods gradually", "text": "A new image triggers a rolling update: the Deployment creates a new ReplicaSet, waits for readiness, then drains the old one.", "nodes": ["deployment"], "edges": [], "dive": ["deployment"]}
+  ]
+}

@@ -79,6 +79,78 @@ test("example: presets -o gallery.html writes a gallery with all 7 presets", () 
   }
 });
 
+function validateSpec(specPath) {
+  const spec = JSON.parse(fs.readFileSync(specPath, "utf8"));
+  const nodeIds = new Set(spec.nodes.map(n => n.id));
+  assert.equal(nodeIds.size, spec.nodes.length, `${specPath}: duplicate node ids`);
+  for (const edge of spec.edges) {
+    assert.ok(nodeIds.has(edge.from), `${specPath}: edge.from "${edge.from}" not found in nodes`);
+    assert.ok(nodeIds.has(edge.to), `${specPath}: edge.to "${edge.to}" not found in nodes`);
+  }
+  if (spec.steps) {
+    for (const step of spec.steps) {
+      if (step.nodes) {
+        for (const id of step.nodes) {
+          assert.ok(nodeIds.has(id), `${specPath}: step references unknown node "${id}"`);
+        }
+      }
+      if (step.edges) {
+        for (const [from, to] of step.edges) {
+          assert.ok(nodeIds.has(from), `${specPath}: step.edge.from "${from}" not found in nodes`);
+          assert.ok(nodeIds.has(to), `${specPath}: step.edge.to "${to}" not found in nodes`);
+        }
+      }
+      if (step.dive) {
+        for (const id of step.dive) {
+          assert.ok(nodeIds.has(id), `${specPath}: step.dive "${id}" not found in nodes`);
+        }
+      }
+    }
+  }
+  if (spec.groups) {
+    for (const group of spec.groups) {
+      for (const id of group.nodes) {
+        assert.ok(nodeIds.has(id), `${specPath}: group "${group.id}" references unknown node "${id}"`);
+      }
+    }
+  }
+  if (spec.nodes) {
+    for (const node of spec.nodes) {
+      if (node.drill && typeof node.drill === "object") {
+        validateDrill(node.drill, nodeIds, `${specPath}: node.${node.id}.drill`);
+      }
+    }
+  }
+}
+
+function validateDrill(drill, parentNodeIds, context) {
+  const drillNodeIds = new Set(drill.nodes.map(n => n.id));
+  assert.equal(drillNodeIds.size, drill.nodes.length, `${context}: duplicate node ids`);
+  for (const edge of drill.edges || []) {
+    assert.ok(drillNodeIds.has(edge.from), `${context}: edge.from "${edge.from}" not found in drill nodes`);
+    assert.ok(drillNodeIds.has(edge.to), `${context}: edge.to "${edge.to}" not found in drill nodes`);
+  }
+  if (drill.nodes) {
+    for (const node of drill.nodes) {
+      if (node.drill && typeof node.drill === "object") {
+        validateDrill(node.drill, drillNodeIds, `${context}: node.${node.id}.drill`);
+      }
+    }
+  }
+}
+
+test("example: k8s-deploy.json parses and validates", () => {
+  validateSpec("skills/diagramsmith/tools/examples/k8s-deploy.json");
+});
+
+test("example: etl-pipeline.json parses and validates", () => {
+  validateSpec("skills/diagramsmith/tools/examples/etl-pipeline.json");
+});
+
+test("example: incident-response.json parses and validates", () => {
+  validateSpec("skills/diagramsmith/tools/examples/incident-response.json");
+});
+
 test('example: scan . exits non-zero with "unknown command"', () => {
   const r = spawnSync(process.execPath, [CLI, "scan", "."], { encoding: "utf8" });
   assert.notEqual(r.status, 0);

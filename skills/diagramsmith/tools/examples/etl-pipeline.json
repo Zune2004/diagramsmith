@@ -1,0 +1,49 @@
+{
+  "title": "ETL pipeline",
+  "subtitle": "Sources, queue, transform, warehouse, dashboards; drill into the transform stage",
+  "direction": "LR",
+  "nodes": [
+    {"id": "sources", "label": "Data sources\n(APIs, DBs, logs)", "color": "blue", "shape": "ellipse", "tooltip": "Origin systems emitting raw events", "detail": "External APIs, application databases, and log collectors produce streams of raw records in various formats and cadences."},
+    {"id": "queue", "label": "Message queue\n(Kafka, Pulsar)", "color": "violet", "tooltip": "Durable, ordered event buffer", "detail": "A partitioned log provides durability, replayability, and backpressure handling between producers and the transform layer."},
+    {"id": "transform", "label": "Transform\n(Flink, Spark)", "color": "blue", "tooltip": "Streaming/batch processing engine", "detail": "Double-click to see the internal stages: parse, enrich, aggregate, and validate.", "drill": {
+      "title": "Transform stage internals",
+      "direction": "TB",
+      "nodes": [
+        {"id": "parse", "label": "Parse &\nnormalize", "color": "blue", "detail": "Converts raw bytes (JSON, Avro, Protobuf) into a canonical internal schema with typed fields."},
+        {"id": "enrich", "label": "Enrich\n(lookup joins)", "color": "teal", "detail": "Augments events with dimension data from reference tables (e.g., user profiles, product catalogs)."},
+        {"id": "aggregate", "label": "Windowed\naggregation", "color": "orange", "detail": "Computes tumbling and sliding window metrics: counts, sums, percentiles, and distinct estimates."},
+        {"id": "validate", "label": "Validate &\nquarantine", "color": "red", "shape": "diamond", "tooltip": "Schema checks, null thresholds, range bounds", "detail": "Failed records are routed to a dead-letter queue for inspection; valid records continue downstream."}
+      ],
+      "edges": [
+        {"from": "parse", "to": "enrich"},
+        {"from": "enrich", "to": "aggregate"},
+        {"from": "aggregate", "to": "validate"},
+        {"from": "validate", "to": "parse", "label": "retry", "style": "dashed"}
+      ]
+    }},
+    {"id": "warehouse", "label": "Data warehouse\n(ClickHouse, BigQuery)", "color": "green", "shape": "ellipse", "tooltip": "Columnar store for analytics", "detail": "Receives cleaned, enriched, and aggregated records. Optimized for fast OLAP queries over billions of rows."},
+    {"id": "dashboards", "label": "Dashboards &\nalerts (Grafana)", "color": "pink", "tooltip": "Visualization and alerting layer", "detail": "Analysts build charts and set threshold alerts on warehouse tables. Queries run directly against the columnar store."},
+    {"id": "dlq", "label": "Dead-letter\nqueue", "color": "red", "shape": "ellipse", "tooltip": "Failed records for reprocessing", "detail": "Records that fail validation or transformation land here with error context. Operators can inspect, fix, and replay."}
+  ],
+  "edges": [
+    {"from": "sources", "to": "queue", "label": "emit"},
+    {"from": "queue", "to": "transform", "label": "consume"},
+    {"from": "transform", "to": "warehouse", "label": "write"},
+    {"from": "warehouse", "to": "dashboards", "label": "query"},
+    {"from": "transform", "to": "dlq", "label": "failed records", "style": "dashed", "color": "red"}
+  ],
+  "groups": [
+    {"id": "ingestion", "label": "Ingestion", "nodes": ["sources", "queue"], "color": "blue", "detail": "Collects and buffers raw events from heterogeneous producers."},
+    {"id": "processing", "label": "Processing", "nodes": ["transform"], "color": "violet", "detail": "Parses, enriches, aggregates, and validates each event in flight."},
+    {"id": "serving", "label": "Serving", "nodes": ["warehouse", "dashboards", "dlq"], "color": "green", "detail": "Stores curated data for queries and surfaces failures for remediation."}
+  ],
+  "steps": [
+    {"title": "Events land in the queue", "text": "Data sources push raw records into the **message queue**, which provides durability and ordering guarantees.", "nodes": ["sources", "queue"], "edges": [["sources", "queue"]]},
+    {"title": "Transform consumes and parses", "text": "The **transform** engine reads from the queue, parses each record, and normalizes it to a canonical schema.", "nodes": ["queue", "transform"], "edges": [["queue", "transform"]]},
+    {"title": "Enrichment joins reference data", "text": "Events are enriched with dimension data (user profiles, product catalogs) via lookup joins against reference tables.", "nodes": ["transform"], "edges": [], "dive": ["transform"]},
+    {"title": "Aggregations compute metrics", "text": "Windowed aggregations produce counts, sums, and percentiles over tumbling and sliding time windows.", "nodes": ["transform"], "edges": []},
+    {"title": "Validation gates the output", "text": "Schema checks and business rules filter out bad records; failures go to the **dead-letter queue** for later replay.", "nodes": ["transform", "dlq"], "edges": [["transform", "dlq"]]},
+    {"title": "Curated data lands in the warehouse", "text": "Valid, enriched, aggregated records are written to the **data warehouse** for fast analytical queries.", "nodes": ["transform", "warehouse"], "edges": [["transform", "warehouse"]]},
+    {"title": "Dashboards visualize and alert", "text": "Analysts build **dashboards** and set alerts on warehouse tables; queries run directly against the columnar store.", "nodes": ["warehouse", "dashboards"], "edges": [["warehouse", "dashboards"]]}
+  ]
+}
