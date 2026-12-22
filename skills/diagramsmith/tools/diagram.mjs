@@ -26,7 +26,7 @@ import { buildInteractiveHtml, planInteractive } from "./interactive.mjs";
 import { parseMermaid } from "./mermaid.mjs";
 import { findChrome, launchArgs } from "./browser.mjs";
 import { PRESETS, OPTIONS, DENSITY, FONT_IDS, SAMPLE, PROJECT_CONFIG, resolveStyle, userConfigPath, buildGalleryHtml } from "./styles.mjs";
-import { getRelativeLuminance, getContrastRatio } from "./color.mjs";
+import { getRelativeLuminance, getContrastRatio, adjustTextColorForContrast } from "./color.mjs";
 
 const HEX_RE = /^#([0-9a-f]{3}|[0-9a-f]{6})$/i;
 const USAGE = "usage: diagramsmith <mermaid|excalidraw|interactive|embed-script|presets|style|mcp|check|doctor> [input] [-o out.svg|.png|.html|dir] [--open]";
@@ -553,13 +553,15 @@ export function specToScene(spec, metaOut, style = resolveStyle(spec), warn = co
     if (!box || !box.width) continue;
     const [stroke, bg] = colors(gr.color || "gray");
     const gst = { dashed: ["dashed", 35], solid: ["solid", 30], filled: ["solid", 55] }[style.groupStyle] || ["dashed", 35];
+    const rectBg = gr.fill === false ? "transparent" : bg;
     const rect = base("rectangle", {
       x: box.x - box.width / 2, y: box.y - box.height / 2 + titleOffset, width: box.width, height: box.height,
-      strokeColor: stroke, backgroundColor: gr.fill === false ? "transparent" : bg, fillStyle: "solid",
+      strokeColor: stroke, backgroundColor: rectBg, fillStyle: "solid",
       opacity: gst[1] + (style.mode === "dark" ? 25 : 0), strokeStyle: gst[0], strokeWidth: 1, roughness, roundness: round ? { type: 3 } : null,
     });
     elements.push(tag(rect, { k: "group", id: gr.id }));
-    elements.push(tag(textEl(gr.label ?? gr.id, rect.x + 14, rect.y + 20, fontSize - 2, fontFamily, stroke, null, "left"), { k: "group", id: gr.id, lbl: 1 }));
+    const labelColor = adjustTextColorForContrast(stroke, style.canvas);
+    elements.push(tag(textEl(gr.label ?? gr.id, rect.x + 14, rect.y + 20, fontSize - 2, fontFamily, labelColor, null, "left"), { k: "group", id: gr.id, lbl: 1 }));
   }
 
   // --- nodes
