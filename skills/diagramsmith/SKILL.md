@@ -107,63 +107,13 @@ Don't hand-write raw `.excalidraw` JSON. Write a small **spec.json**: the tool a
 - You can also re-render an existing `.excalidraw` file the user edited: `node $TOOL excalidraw file.excalidraw -o file.png`.
 
 ## 7. Styles: presets + customization
-Every Excalidraw-style render (static and interactive) and every Mermaid render has a **style**: a preset plus optional per-part overrides. Note: for Mermaid, a style preset changes Mermaid colours and fonts only, not the hand-drawn look (the hand-drawn look is the Excalidraw-style renderer).
-
-| preset | look |
-|---|---|
-| `sketch` (default) | hand-drawn whiteboard, soft pastels |
-| `clean` | crisp lines, modern UI palette, sans-serif (docs, READMEs, Notion) |
-| `blueprint` | white linework on engineering blue, monospace, sharp corners (dark canvas) |
-| `midnight` | dark canvas, neon accents (dark docs, slides) |
-| `mono` | black and white with hatching (print, photocopy) |
-| `corporate` | muted, thin sharp lines, roomy spacing (decks, reports) |
-| `playful` | chunky, very sketchy, bright on a warm page |
-
-**Customizable parts** (`node $TOOL style options` prints them): `font` (hand|normal|code|mono), `roughness` (0 straight, 1 hand-drawn, 2 very sketchy), `strokeWidth` (1-4), `fill` (solid|hachure|cross-hatch|none), `corners` (round|sharp), `density` (compact|comfortable|spacious: text size and spacing), `arrowhead` (arrow|triangle|bar|dot), `groupStyle` (dashed|solid|filled), `canvas`, `ink` (text/line colour), `accent` (interactive highlight colour), `palette` (recolour a named colour: `{"blue": "#0b6bcb"}`; the fill is derived).
-
-**Set it in the spec:** `"preset": "blueprint"` and/or `"style": {"font": "normal", "roughness": 1, "palette": {"blue": "#0b6bcb"}}`.
-**Remember it:** `style set <preset> [key=value ...]` saves the user's default style file (`DIAGRAMS_CONFIG`, else `%APPDATA%\diagrams\style.json` / `~/.config/diagrams/style.json`); add `--project` to save it for this repo (`.diagrams-style.json`, commit it so a team shares one look). Precedence: `--preset` flag > spec > project file > user file > `sketch`.
-
-**How to behave (do not interrupt the work to ask):**
-- A style is already saved (project or user)? Use it silently and name it in one clause of your reply ("styled blueprint").
-- Nothing saved and the user did not mention looks? Render with the default, and after delivering add one line: "Styled `sketch`; say 'show styles' to see the others." Never block a diagram on a style question.
-- The user cares about looks (style, theme, colours, fonts, "dark", "for print", "less hand-drawn", "make it look like...") or asks to see options? Run `presets -o diagrams/style-gallery.html --shot diagrams/style-gallery.png --open`, Read the PNG, then ask: (1) which preset and (2) which parts to customize (font / line style / colours / density & corners / arrowheads & zones / nothing). Apply it, re-render, then ask once whether to save it as their default (`style set`, or `--project`).
-- To compare looks of the same diagram, re-render with `--preset <name>` (no spec edits).
-- Mapping words to parts: "less hand-drawn / cleaner lines" -> roughness 0 (or `clean`); "more sketchy" -> roughness 2; "bigger/smaller text" -> density; "bolder lines" -> strokeWidth 3-4; "dark mode" -> `midnight` or `blueprint`; "for print / black and white" -> `mono`; "formal / for the board" -> `corporate`; "custom colours" -> palette (hex per named colour) + canvas/ink; "square boxes" -> corners sharp; "code font" -> font mono.
+Read [references/styles.md](references/styles.md) when the user asks about looks, style, or themes, or to see the preset table and customization parts.
+- Use a saved style silently; never interrupt the work to ask about style.
 - Dark presets (`blueprint`, `midnight`) already draw for a dark canvas: do not also pass `--dark`. In interactive mode their theme toggle is hidden.
-- Style the whole diagram through the preset, not per node. Use colour *names* so the meaning (one colour per layer) survives a preset switch.
 
 ## 8. Interactive mode (self-contained HTML explorer)
-Same `spec.json` as section 6 (and styled by section 7), rendered as a page the user can explore. Offline, no CDN, works from `file://`.
-
-**Use it when** the user says interactive / explorable / clickable / hoverable / "let me drill in", or when the system is too big for a static 15-node picture and per-node explanations matter. **Default stays static.** Don't use it for diagrams that go in a README/PR (use Mermaid or a PNG/SVG there).
-
-```text
-node $TOOL interactive diagrams/checkout-flow.json -o diagrams/checkout-flow.html --shot diagrams/checkout-flow-preview.png --open
-```
-It writes `.html` plus an editable `.excalidraw`, then **self-tests the page in headless Chrome** (every pre-rendered variant's SVG-to-spec alignment, hovering a real point on an arrow, click opens the panel, Esc closes, wheel zooms, plus - when the spec uses them - flow, zone collapse, drill-down, pop-out cards, and steps). If it prints `FAILED`, fix that before telling the user it's done. `--shot x.png` also saves `x-selected.png` and one screenshot per feature the spec uses (`-flow`, `-zones`, `-drill`, `-card`, `-steps`): Read them and check layout like in section 4.
-
-**What the user gets (basics):** drag to pan, wheel/pinch to zoom, minimap, hover to trace a node's connections (the rest dims) with a tooltip, click a node/edge/zone label for a detail panel (with clickable "Receives from / Sends to" lists), search (`/`), dark mode (`D`), keyboard focus (Tab, Enter), rubber-band node drag, and export to SVG / PNG / editable `.excalidraw`.
-
-**Going further (all optional, add only what fits the diagram):**
-| Feature | Spec | What the user does |
-|---|---|---|
-| **Nested diagram** ("a graph inside a node") | node `"drill": {inline spec}` or `"drill": "other-spec.json"` (path relative to this spec) | click the pulsing badge or double-click: the camera zooms into the node and the nested diagram takes over (breadcrumb + Esc to go back). **Pop out** in the panel opens it as a draggable, resizable, minimizable floating card instead. Nest up to 3 levels. A **Contents** drawer lists every diagram in the page as a tree with a "Take the tour" button. |
-| **Collapsible zones** | groups are collapsible by default (max 3 per diagram; set `"collapsible": false` to opt out, `"collapsed": true` to start folded). Give the group a `detail`. | click the − / + badge, double-click, or the **Zones** button. A folded zone becomes one node and its edges merge. |
-| **Guided steps** | top level `"steps": [{"title", "text", "nodes": [ids], "edges": [[from,to]], "notes", "dive"}]` (`"stepMs"` = base autoplay pause, default 3500) | **Steps** button: the camera flies to each step, everything else dims, the step's arrows animate. Prev / Next / Play / dots, arrow keys, Space, Esc. |
-| **Tour** (pages with nested diagrams) | on a step, `"dive": ["nodeId", ...]` names the nested diagrams to play right after it. Unlisted nested diagrams play after the last step of their parent. | one continuous walk across parent and nested diagrams with breadcrumb path and **Next chapter »** (`]` / `[`). |
-| **Flow** | nothing to add | **Flow** button (`A`): dashes travel along every arrow in its direction. |
-| **Present** | optional `"notes"` per step (`N`); `"tour": false` disables auto-steps | **Present** (`P`) runs the tour/steps full screen with progress bar and red laser-pointer trail. |
-| **Live Style menu** | build with `--styles all` or `--styles sketch,clean,midnight` | a **Style** menu (`T`) in the toolbar re-skins the whole diagram and nested views with a cross-fade. |
-
-**`--styles`:** for any page that will be shared or presented, pass **`--styles all`**: since the page is gzip-packed and fonts are embedded once per typeface, all 7 styles cost little, and viewers can pick the look they like from the Style menu. Needs a current browser (`DecompressionStream`: Chrome/Edge, Firefox 113+, Safari 16.4+).
-
-**Write steps for any flow-like diagram** (request lifecycle, pipeline, auth, CI/CD): 4-8 short steps in the order things happen. **Use `drill` when a node hides real structure** instead of cramming it into the parent.
-
-**For a multi-diagram page, design the story:** give the root a short step per child with `"dive": ["childNode"]` on the step that introduces it, give each nested diagram 2-6 steps, and end the root with a recap step (aim for 30-45 steps total). Mention the Contents drawer and Tour button in your reply.
-
-**Detail fields (all optional):**
-- node: `tooltip` (short hover line), `detail` (longer panel text), `link` (`https://` URL button); edge: `detail`; group: `detail`; top level: `subtitle`
-- `detail`/step `text` support a small markdown subset: paragraphs, `- bullets`, `**bold**`, inline code in backticks, fenced code blocks, `[text](https://...)`. Everything is HTML-escaped; non-http(s) links are dropped.
-
-Example specs: `<skill-dir>/tools/examples/interactive-demo.json`, `<skill-dir>/tools/examples/payments-detail.json`, and `<skill-dir>/tools/examples/auth-flow.mmd`.
+Read [references/interactive.md](references/interactive.md) when the user wants interactive, explorable, clickable, drill-down, a tour, or the system is too big for a static picture.
+- The default stays static, and never use interactive mode for diagrams that go in a README/PR (use Mermaid or a PNG/SVG).
+- The page self-tests in headless Chrome: if it prints `FAILED`, fix that before saying the diagram is done.
+- For any page that will be shared or presented, pass `--styles all` so viewers can pick a style from the Style menu.
+Example specs: `<skill-dir>/tools/examples/interactive-demo.json`, `<skill-dir>/tools/examples/payments-detail.json`, `<skill-dir>/tools/examples/auth-flow.mmd`.
