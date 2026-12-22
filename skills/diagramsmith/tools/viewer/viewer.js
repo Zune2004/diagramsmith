@@ -1387,7 +1387,9 @@ document.addEventListener("keydown", (e) => {
   const V = activeMain();
   switch (e.key) {
     case "Escape":
-      if (!helpEl.hidden) helpEl.hidden = true;
+      if (!helpEl.hidden) { const inside = helpEl.contains(document.activeElement); helpEl.hidden = true; if (inside) $("#b-help").focus(); }
+      else if (rootEl.classList.contains("toc-open") && $("#toc").contains(document.activeElement)) { setToc(false); $("#b-toc").focus(); }
+      else if (exp.open && exp.contains(document.activeElement)) { exp.open = false; exp.querySelector("summary").focus(); }
       else if (present.on) stopPresent();
       else if (search.value) { search.value = ""; runSearch(); }
       else if (V.getSel()) V.deselect();

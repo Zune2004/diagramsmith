@@ -198,5 +198,6 @@ Anything you put inside the element stays in the page as written and is shown on
 
 Every page (embedded or not) carries a plain HTML outline, uncompressed, with the title, every node's label and
 detail, every edge (`from -> to: label`), nested diagrams as nested lists and the steps in order. It is visually
-hidden with the standard visually-hidden pattern, then removed from view (not from the DOM) once the explorer starts.
-That keeps the text available to crawlers and assistive technology without reading it twice.
+hidden with the standard visually-hidden pattern, then hidden from assistive technology (not removed from the DOM)
+once the explorer starts: from then on the same content is available through the focusable nodes, the details panel
+and the keyboard shortcuts, and the outline is kept for crawlers only.
