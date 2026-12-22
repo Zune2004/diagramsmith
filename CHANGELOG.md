@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.4.4 (unreleased)
+## 0.4.4 (2026-12-22)
 
 - **Finds a browser on more systems:** besides the fixed paths, `findChrome` now looks for `google-chrome-stable`, `chromium`, `chromium-browser`, `microsoft-edge` and `brave-browser` on `PATH` (and `chrome.exe`/`msedge.exe` on Windows), checks the snap and flatpak Chromium, and falls back to a Chrome downloaded by Puppeteer (`~/.cache/puppeteer`, or `PUPPETEER_CACHE_DIR`). An explicit `CHROME_PATH` still wins and is never second-guessed.
 - **Embed loader:** a `src` with a `#hash` deep link (`map.html#doc=d1`) keeps working (the options used to end up inside the hash), and the element's own `toolbar`, `theme` and `tour` attributes now win over the same parameters already present in the `src` query.
