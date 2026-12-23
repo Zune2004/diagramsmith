@@ -40,7 +40,8 @@
     params.set("toolbar", toolbar);
     params.set("fs", "0");                                      // the loader has its own Fullscreen button
     if (theme) params.set("theme", theme);
-    if (tour) params.set("tour", "1");
+    if (tour === true) params.set("tour", "1");
+    else if (tour === false) params.delete("tour");
     return `${file}?${params.toString()}${hash}`;
   }
 
@@ -90,7 +91,7 @@
       const toolbar = TOOLBARS.includes(this.getAttribute("toolbar")) ? this.getAttribute("toolbar") : "min";
       const themeAttr = THEMES.includes(this.getAttribute("theme")) ? this.getAttribute("theme") : "auto";
       const theme = themeAttr === "auto" ? pageTheme(this) : themeAttr;
-      const tour = this.hasAttribute("tour") && !/^(0|false|no)$/i.test(this.getAttribute("tour") || "");
+      const tour = !this.hasAttribute("tour") ? null : !/^(0|false|no)$/i.test(this.getAttribute("tour") || "");
       const title = titleOf(this, src);
       const href = frameSrc(src, toolbar, theme, tour);
 

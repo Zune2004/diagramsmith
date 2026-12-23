@@ -374,9 +374,11 @@ export async function startMcpServer() {
 
   async function handleMessage(msg) {
     if (!msg || typeof msg !== "object" || Array.isArray(msg) || msg.jsonrpc !== "2.0" || typeof msg.method !== "string") {
-      if (msg && typeof msg === "object" && msg.id !== undefined) {
-        send({ jsonrpc: "2.0", id: msg.id, error: { code: -32600, message: "Invalid Request" } });
-      }
+      const replyId =
+        msg && typeof msg === "object" && !Array.isArray(msg) && (typeof msg.id === "string" || (typeof msg.id === "number" && Number.isFinite(msg.id)))
+          ? msg.id
+          : null;
+      send({ jsonrpc: "2.0", id: replyId, error: { code: -32600, message: "Invalid Request" } });
       return;
     }
 

@@ -320,6 +320,16 @@ function clipToShape(el, [tx, ty], gap = 6) {
   return [cx + dx * t, cy + dy * t];
 }
 
+// dagre reserves room for a self-loop and places its label beside (TB/BT) or below (LR/RL) the node, but its points
+// fold back on themselves. Go out, through the label and back; the caller clips both ends (here: the centre) to the shape.
+function selfLoop(el, label, dy) {
+  const cx = el.x + el.width / 2, cy = el.y + el.height / 2;
+  const lx = label.x, ly = label.y + dy;
+  if (ly > el.y + el.height) { const d = el.width * 0.3; return [[cx, cy], [cx - d, ly], [cx, ly], [cx + d, ly], [cx, cy]]; }
+  const x = lx > el.x + el.width ? lx : el.x + el.width + 40, d = el.height * 0.4;
+  return [[cx, cy], [x, cy - d], [x, cy], [x, cy + d], [cx, cy]];
+}
+
 // Iterative depth-bounded layout fallback when dagre.layout exceeds recursion limit.
 function layoutIterative(g, nodes, edges, groups, direction = "TB", nid = (id) => id) {
   const isTB = direction === "TB" || direction === "BT";
@@ -607,6 +617,7 @@ export function specToScene(spec, metaOut, style = resolveStyle(spec), warn = co
   edges.forEach((e, i) => {
     const pts = g.edge({ v: nid(e.from), w: nid(e.to), name: `e${i}` }).points.map((p) => [p.x, p.y + titleOffset]);
     const src = byId.get(e.from), dst = byId.get(e.to);
+    if (src === dst) pts.splice(0, pts.length, ...selfLoop(src, g.edge({ v: nid(e.from), w: nid(e.to), name: `e${i}` }), titleOffset));
     pts[0] = clipToShape(src, pts[1]);
     pts[pts.length - 1] = clipToShape(dst, pts[pts.length - 2]);
     const [x0, y0] = pts[0];

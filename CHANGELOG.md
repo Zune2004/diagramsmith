@@ -7,6 +7,12 @@
 - **Re-rendering a `.excalidraw` file** to an image with the same base name works again (it stopped with "output file would overwrite input file").
 - **Per-node `fontSize`** now also sizes the box, so large labels no longer overflow.
 - **Group label contrast** reaches 4.5:1 on mid-tone canvases too.
+- **Links into an explorer work:** `map.html#doc=...`, `#step=`, `#select=` and `#style=` open that diagram, step, box or style. Before, every such link opened the plain overview.
+- **Explorer keeps every arrow:** two arrows between the same boxes stay separate with their own label and style (a folded zone still merges them), and an arrow from a box to itself (a retry) is drawn, as a clean loop in static images too.
+- **Tour:** nested diagrams with one or two boxes are no longer skipped.
+- **Search:** Enter on an empty search box no longer jumps to an old result, and the query stays visible while Enter walks through results in other diagrams.
+- **Embeds:** `tour="false"` turns off a `?tour=1` in the `src`, and the theme button reacts to the first click when the theme came from the URL.
+- **MCP server:** a malformed message without an id gets an `Invalid Request` reply instead of silence.
 
 ## 0.4.5 (2026-12-23)
 

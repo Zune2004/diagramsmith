@@ -941,7 +941,7 @@ function syncStack() {
   $("#b-back").hidden = mainStack.length < 2;
   $("#sub").textContent = V.doc.subtitle;
   visited.add(V.docId); markToc();
-  search.value = ""; $("#qn").textContent = "";
+  search.value = ""; runSearch();
   syncToolbar();
   V.layout();
 }
@@ -1294,6 +1294,7 @@ function runSearch() {
     activeMain().setQuery("");
     $("#qn").textContent = "";
     searchMatches = [];
+    nextMatch = 0;
     return;
   }
   const curV = activeMain();
@@ -1327,7 +1328,9 @@ search.addEventListener("keydown", (e) => {
     if (searchMatches.length > 0) {
       const m = searchMatches[nextMatch++ % searchMatches.length];
       if (activeMain().docId !== m.docId) {
-        openInStage(m.docId);
+        const q = search.value, next = nextMatch;
+        openInStage(m.docId);                                        // clears the search; a search jump keeps its query and place
+        search.value = q; runSearch(); nextMatch = next;
       }
       setTimeout(() => {
         const V = activeMain();
@@ -1443,10 +1446,10 @@ function syncUrlHash() {
 }
 
 function applyUrlHash() {
-  if (!location.hash || location.hash.length <= 1) return;
-  const p = new URLSearchParams(location.hash.slice(1));
   noHashSync = true;
   try {
+    if (!location.hash || location.hash.length <= 1) return;
+    const p = new URLSearchParams(location.hash.slice(1));
     const style = p.get("style");
     if (style && styleMap.has(style)) switchStyle(style);
 
@@ -1490,7 +1493,7 @@ function applyEmbedOptions() {
   const q = new URLSearchParams(location.search);
   applyToolbarMode(q.get("toolbar") || EMBED.toolbar || "min");       // bad values are ignored by applyToolbarMode
   const theme = q.get("theme");
-  if (theme === "light" || theme === "dark") setTheme(theme, false);
+  if (theme === "light" || theme === "dark") { themePref = theme; setTheme(theme, false); }
   if (EMBED.fullUrl) { const a = $("#b-fullview"); a.href = EMBED.fullUrl; a.hidden = false; }
   if (rootEl.dataset.toolbar !== "none" && q.get("fs") !== "0") $("#b-fullscreen").hidden = false;   // fs=0: a host page (the loader) draws its own Fullscreen button
   if (q.get("tour") === "1") {
@@ -1506,6 +1509,7 @@ function relayout() {
   if (V) { bindMini(V); V.layout(); }
 }
 {
+  noHashSync = true;
   const host = h("div");
   stageEl.appendChild(host);
   mainStack.push({ V: createView(host, D.root, mainOpts), host, docId: D.root });
@@ -1514,7 +1518,9 @@ function relayout() {
   addEventListener("resize", relayout);
   relayout();
   applyEmbedOptions();
+  const hadHash = location.hash.length > 1;
   applyUrlHash();
+  if (!hadHash) syncUrlHash();
   addEventListener("hashchange", applyUrlHash);
   const outline = $("#ix-outline");
   if (outline) outline.hidden = true;                                // stays in the DOM for crawlers, out of the way for readers

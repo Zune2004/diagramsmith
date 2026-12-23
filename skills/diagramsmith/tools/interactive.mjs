@@ -91,7 +91,8 @@ export function planInteractive(rootSpec, { rootFile, loadSpec, warn }) {
     // --- guided steps
     doc.steps = (spec.steps || []).map((s, i) => normalizeStep(s, i, spec, nodeIds, warn, doc.drills));
     doc.autoSteps = false;
-    if (!doc.steps.length && spec.tour !== false) { doc.steps = autoTour(spec); doc.autoSteps = doc.steps.length > 0; }
+    const inTree = Boolean(parent) || Object.keys(doc.drills).length > 0;
+    if (!doc.steps.length && spec.tour !== false) { doc.steps = autoTour(spec, { allowSmall: inTree }); doc.autoSteps = doc.steps.length > 0; }
     return doc;
   };
 
@@ -100,11 +101,11 @@ export function planInteractive(rootSpec, { rootFile, loadSpec, warn }) {
 }
 
 // No explicit steps: walk the graph breadth-first from its sources, one step per level, so every diagram can be presented.
-function autoTour(spec) {
+function autoTour(spec, { allowSmall = false } = {}) {
   const nodes = (spec.nodes || []).filter((n) => n.shape !== "text"), edges = spec.edges || [];
-  if (nodes.length < 3) return [];
+  if (!nodes.length || (!allowSmall && nodes.length < 3)) return [];
   const byId = new Map(nodes.map((n) => [n.id, n]));
-  const incoming = new Set(edges.filter((e) => byId.has(e.from)).map((e) => e.to));
+  const incoming = new Set(edges.filter((e) => e.from !== e.to && byId.has(e.from)).map((e) => e.to));
   const roots = nodes.filter((n) => !incoming.has(n.id)).map((n) => n.id);
   let level = roots.length ? roots : [nodes[0].id];
   const seen = new Set(level), levels = [];
@@ -188,24 +189,39 @@ function variantSpec(spec, cgroups, collapsedIds) {
     });
   }
 
+  const rawEdges = [];
   const merged = new Map();
+  const mergedRecords = new Set();
   for (const e of spec.edges || []) {
+    const repointed = aliasMap.has(e.from) || aliasMap.has(e.to);
+    if (!repointed) {
+      rawEdges.push(e);
+      continue;
+    }
     const from = aliasMap.get(e.from) || e.from;
     const to = aliasMap.get(e.to) || e.to;
     if (from === to) continue;
     const k = JSON.stringify([from, to]);
-    const m = merged.get(k);
-    if (!m) merged.set(k, { ...e, from, to, labels: e.label ? [e.label] : [], dashed: e.style === "dashed", n: 1 });
-    else {
+    let m = merged.get(k);
+    if (!m) {
+      m = { ...e, from, to, labels: e.label ? [e.label] : [], dashed: e.style === "dashed", n: 1 };
+      merged.set(k, m);
+      mergedRecords.add(m);
+      rawEdges.push(m);
+    } else {
       if (e.label && !m.labels.includes(e.label)) m.labels.push(e.label);
       if (e.detail) m.detail = [m.detail, e.detail].filter(Boolean).join("\n\n");
       m.dashed = m.dashed && e.style === "dashed"; m.n++;
     }
   }
-  const edges = [...merged.values()].map(({ labels, dashed, n, ...e }) => ({
-    ...e, label: labels.length > 2 ? `${labels.slice(0, 2).join(", ")} +${labels.length - 2}` : labels.join(", "),
-    style: dashed ? "dashed" : e.style === "dashed" ? "solid" : e.style,
-  }));
+  const edges = rawEdges.map((item) => {
+    if (!mergedRecords.has(item)) return item;
+    const { labels, dashed, n, ...e } = item;
+    return {
+      ...e, label: labels.length > 2 ? `${labels.slice(0, 2).join(", ")} +${labels.length - 2}` : labels.join(", "),
+      style: dashed ? "dashed" : e.style === "dashed" ? "solid" : e.style,
+    };
+  });
 
   const groups = (spec.groups || []).filter((g) => !collapsedIds.has(g.id));
   const alias = Object.create(null);
