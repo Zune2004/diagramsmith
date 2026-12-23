@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Interactive diagrams now warn and skip drill files outside the root spec's folder, including paths through symlinks and junctions.
+
 ## 0.4.4 (2026-12-22)
 
 - **Finds a browser on more systems:** besides the fixed paths, `findChrome` now looks for `google-chrome-stable`, `chromium`, `chromium-browser`, `microsoft-edge` and `brave-browser` on `PATH` (and `chrome.exe`/`msedge.exe` on Windows), checks the snap and flatpak Chromium, and falls back to a Chrome downloaded by Puppeteer (`~/.cache/puppeteer`, or `PUPPETEER_CACHE_DIR`). An explicit `CHROME_PATH` still wins and is never second-guessed.

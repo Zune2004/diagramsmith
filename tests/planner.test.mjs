@@ -1,3 +1,5 @@
+import fs from "node:fs";
+import path from "node:path";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { planInteractive, MAX_CGROUPS } from "../skills/diagramsmith/tools/interactive.mjs";
@@ -121,4 +123,77 @@ test("planInteractive handles nested drill diagrams up to MAX_DEPTH", () => {
   assert.equal(plan.docs[0].depth, 0);
   assert.equal(plan.docs[1].depth, 1);
   assert.equal(plan.docs[2].depth, 2);
+});
+
+function drillFixture(t) {
+  const tmp = path.resolve("_brief/tmp");
+  fs.mkdirSync(tmp, { recursive: true });
+  const base = fs.mkdtempSync(path.join(tmp, "drill-"));
+  t.after(() => fs.rmSync(base, { recursive: true, force: true }));
+  const specs = path.join(base, "specs");
+  fs.mkdirSync(specs);
+  const outside = path.join(base, "outside");
+  function write(name, label, drill) {
+    const file = path.resolve(specs, name);
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    fs.writeFileSync(file, JSON.stringify({ nodes: [{ id: "entry", label, drill }] }));
+    return file;
+  }
+  const secret = write("../outside/secret.json", "CANARY-OUTSIDE");
+  function run(drill) {
+    const rootFile = write("root.json", "Root", drill);
+    const read = file => JSON.parse(fs.readFileSync(file, "utf8"));
+    const warnings = [], loads = [];
+    const plan = planInteractive(read(rootFile), {
+      rootFile,
+      loadSpec(file) { loads.push(file); return read(file); },
+      warn: message => warnings.push(message)
+    });
+    return { plan, warnings, loads };
+  }
+  return { specs, outside, secret, write, run };
+}
+
+function assertOutsideRejected({ plan, warnings, loads }) {
+  assert.deepEqual(loads, []);
+  assert.deepEqual(warnings, ['node "entry": drill files must live inside the root spec\'s folder, ignored']);
+  assert.equal(plan.docs.length, 1);
+  assert.doesNotMatch(JSON.stringify(plan), /CANARY-OUTSIDE/);
+}
+
+test("rejects relative escapes", t => {
+  assertOutsideRejected(drillFixture(t).run("../outside/secret.json"));
+});
+
+test("rejects absolute outside paths", t => {
+  const f = drillFixture(t);
+  assertOutsideRejected(f.run(f.secret));
+});
+
+test("rejects outside junctions", t => {
+  const f = drillFixture(t);
+  try {
+    fs.symlinkSync(f.outside, path.join(f.specs, "link"), "junction");
+  } catch (error) {
+    return t.skip(error.message);
+  }
+  assertOutsideRejected(f.run("link/secret.json"));
+});
+
+for (const target of [null, "../top-level-sibling.json", "deeper.json"]) {
+  test("loads sub/child.json" + (target ? " then " + target : ""), t => {
+    const f = drillFixture(t);
+    f.write("sub/child.json", "Child", target);
+    if (target) f.write("sub/" + target, "Nested");
+    const { plan, warnings } = f.run("sub/child.json");
+    assert.deepEqual(warnings, []);
+    assert.deepEqual(plan.docs.map(d => d.spec.nodes[0].label),
+      target ? ["Root", "Child", "Nested"] : ["Root", "Child"]);
+  });
+}
+
+test("preserves missing file and loop warnings", t => {
+  const { run } = drillFixture(t);
+  assert.deepEqual(run("missing.json").warnings, ['node "entry": drill file not found: missing.json']);
+  assert.deepEqual(run("root.json").warnings, ['node "entry": drill "root.json" would loop back to a parent diagram, ignored']);
 });

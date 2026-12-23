@@ -29,6 +29,7 @@ export function planInteractive(rootSpec, { rootFile, loadSpec, warn }) {
     throw new Error('invalid diagram spec: "nodes" must be an array');
   }
   const docs = [];
+  let realRoot;
 
   const visit = (spec, dir, parent, chain, depth, fallbackTitle) => {
     const id = `d${docs.length}`;
@@ -52,7 +53,14 @@ export function planInteractive(rootSpec, { rootFile, loadSpec, warn }) {
         const f = path.resolve(dir, n.drill);
         if (chain.includes(f)) { warn(`node "${n.id}": drill "${n.drill}" would loop back to a parent diagram, ignored`); continue; }
         if (!fs.existsSync(f)) { warn(`node "${n.id}": drill file not found: ${n.drill}`); continue; }
-        child = loadSpec(f); childDir = path.dirname(f); nextChain = [...chain, f];
+        realRoot ??= fs.realpathSync(path.dirname(rootFile));
+        const realFile = fs.realpathSync(f);
+        const rel = path.relative(realRoot, realFile);
+        if (!rel || rel === ".." || rel.startsWith(".." + path.sep) || path.isAbsolute(rel)) {
+          warn(`node "${n.id}": drill files must live inside the root spec's folder, ignored`);
+          continue;
+        }
+        child = loadSpec(realFile); childDir = path.dirname(f); nextChain = [...chain, f];
       } else child = n.drill;
       if (!child || !Array.isArray(child.nodes) || !child.nodes.length) { warn(`node "${n.id}": drill needs a spec with "nodes", ignored`); continue; }
       doc.drills[n.id] = visit(child, childDir, { doc: id, node: n.id }, nextChain, depth + 1, oneLine(n.label ?? n.id)).id;
