@@ -2,6 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
+import { spawnSync } from "node:child_process";
 
 const ROOT = path.resolve(".");
 
@@ -13,6 +14,15 @@ function walkFiles(dir, out = []) {
     else if (ent.isFile()) out.push(full);
   }
   return out;
+}
+
+// Tracked files plus new ones that git does not ignore: private, ignored notes cannot be published by a commit.
+// Outside a git checkout: every file.
+function publishableFiles() {
+  const r = spawnSync("git", ["ls-files", "-z", "--cached", "--others", "--exclude-standard"], { cwd: ROOT, encoding: "utf8" });
+  if (r.status !== 0 || !r.stdout) return walkFiles(ROOT);
+  const all = new Set(walkFiles(ROOT));
+  return r.stdout.split("\0").filter(Boolean).map((f) => path.join(ROOT, f)).filter((f) => all.has(f));
 }
 
 test("plugin.json and marketplace.json parse and agree on name and version", () => {
@@ -52,7 +62,7 @@ test("no file outside _source/ mentions banned legacy names or local machine pat
   ];
 
   const hits = [];
-  for (const file of walkFiles(ROOT)) {
+  for (const file of publishableFiles()) {
     const rel = path.relative(ROOT, file);
     const content = fs.readFileSync(file, "utf8");
     for (const { label, re } of banned) {
