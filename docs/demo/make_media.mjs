@@ -77,6 +77,8 @@ async function openViewer(browser, html) {
   });
   // the viewer opens its Contents drawer on a first visit; close it so the page shows the diagram
   if (await page.evaluate(() => document.documentElement.classList.contains("toc-open"))) {
+    await page.waitForFunction(() => document.getElementById("toc-close").getBoundingClientRect().x > 0);   // it slides in
+    await wait(300);
     await page.click("#toc-close");
     await wait(400);
   }

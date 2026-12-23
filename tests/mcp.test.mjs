@@ -125,7 +125,7 @@ test("MCP: initialize, tools/list, render_mermaid, render_diagram, render_intera
       },
     });
     assert.equal(init.result.serverInfo.name, "diagramsmith");
-    assert.equal(init.result.serverInfo.version, "0.4.5");
+    assert.equal(init.result.serverInfo.version, "0.4.6");
 
     client.notify("notifications/initialized");
 
