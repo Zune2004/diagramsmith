@@ -66,13 +66,23 @@ export function planInteractive(rootSpec, { rootFile, loadSpec, warn }) {
       doc.drills[n.id] = visit(child, childDir, { doc: id, node: n.id }, nextChain, depth + 1, oneLine(n.label ?? n.id)).id;
     }
 
-    // --- collapsible zones (groups). Disjoint groups only; every combination is rendered ahead of time.
+    // --- collapsible zones (groups). Outermost/disjoint groups only; every combination is rendered ahead of time.
+    const rawGroups = (spec.groups || []).map((g, idx) => {
+      const members = [...new Set((g.nodes || []).filter((m) => nodeIds.has(m)))];
+      return { g, idx, members, memberSet: new Set(members) };
+    });
+    const isNested = (entry) => entry.members.length > 0 && rawGroups.some((other) =>
+      other !== entry &&
+      (other.members.length > entry.members.length || (other.members.length === entry.members.length && other.idx < entry.idx)) &&
+      entry.members.every((m) => other.memberSet.has(m))
+    );
     const taken = new Set();
     doc.cgroups = [];
-    for (const g of spec.groups || []) {
+    for (const entry of rawGroups) {
+      const { g, members } = entry;
       if (g.collapsible === false) continue;
-      const members = (g.nodes || []).filter((m) => nodeIds.has(m));
-      if (members.length < 2) continue;
+      if (members.length === 0 || (members.length === 1 && g.collapsed !== true)) continue;
+      if (isNested(entry)) continue;
       if (members.some((m) => taken.has(m))) { warn(`group "${g.id}" shares nodes with another group, not collapsible`); continue; }
       if (doc.cgroups.length >= MAX_CGROUPS) { warn(`group "${g.id}": only ${MAX_CGROUPS} collapsible zones per diagram, not collapsible`); continue; }
       members.forEach((m) => taken.add(m));
@@ -183,9 +193,10 @@ function variantSpec(spec, cgroups, collapsedIds) {
 
   const nodes = (spec.nodes || []).filter((n) => !aliasMap.has(n.id));
   for (const g of collapsed) {
+    const noun = g.nodes.length === 1 ? "component" : "components";
     nodes.push({
-      id: `__grp_${g.id}`, label: `${g.label}\n+${g.nodes.length} components`, color: g.color, fill: "hachure",
-      tooltip: `${g.nodes.length} components, collapsed`, detail: g.detail, isGroup: true, gid: g.id, count: g.nodes.length,
+      id: `__grp_${g.id}`, label: `${g.label}\n+${g.nodes.length} ${noun}`, color: g.color, fill: "hachure",
+      tooltip: `${g.nodes.length} ${noun}, collapsed`, detail: g.detail, isGroup: true, gid: g.id, count: g.nodes.length,
     });
   }
 
@@ -223,7 +234,14 @@ function variantSpec(spec, cgroups, collapsedIds) {
     };
   });
 
-  const groups = (spec.groups || []).filter((g) => !collapsedIds.has(g.id));
+  const knownIds = new Set((spec.nodes || []).map((n) => n.id));
+  const groups = [];
+  for (const g of spec.groups || []) {
+    if (collapsedIds.has(g.id)) continue;
+    const remaining = (g.nodes || []).filter((m) => !aliasMap.has(m));
+    if (aliasMap.size && !remaining.some((m) => knownIds.has(m))) continue;
+    groups.push(remaining.length === (g.nodes || []).length ? g : { ...g, nodes: remaining });
+  }
   const alias = Object.create(null);
   for (const [k, v] of aliasMap) {
     alias[k] = v;

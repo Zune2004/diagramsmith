@@ -102,6 +102,7 @@ Don't hand-write raw `.excalidraw` JSON. Write a small **spec.json**: the tool a
 - `color`: `blue green red yellow orange violet teal pink gray black` or a `#hex`. Use color to encode meaning (one color per layer or role), not decoration.
 - edge `style`: `solid|dashed|dotted`. `arrow`: `end|both|none`. Edges can also take an optional `color`.
 - node optional: `width`, `height`, `fontSize`, `fill` (`solid|hachure|cross-hatch`), `x`/`y` to override the auto position.
+- Zones can be nested by listing the inner zone's nodes in the outer one too (in interactive mode, only the outermost folds).
 - top-level optional: `fontSize`, `nodeSpacing`, `rankSpacing`, `font`, `sketchy`. **These are hard overrides of the style preset (section 7): leave them out and let the preset decide.** Use `preset` / `style` instead.
 - `color` names (`blue green red ...`) are looked up in the active preset's palette, so one spec looks right in every preset. Use names, not hex, unless custom hex colours are requested.
 - You can also re-render an existing `.excalidraw` file the user edited: `node $TOOL excalidraw file.excalidraw -o file.png`.

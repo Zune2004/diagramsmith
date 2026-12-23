@@ -231,19 +231,19 @@ function matchLink(str, i) {
       }
     }
   } else {
-    let inline = sub.match(/^(?:(<)|([ox]))?--(?![->])(.+?)(?:-{2,}(>)|-{3,}|-{2,}([xo])(?=$|\s|\|))/);
+    let inline = sub.match(/^(?:(<)|([ox]))?--(?![->])((?:"[^"]*"|[^"])+?)(?:-{2,}(>)|-{3,}|-{2,}([xo])(?=$|\s|\|))/);
     if (inline) {
       leftHead = inline[1] || inline[2] || "";
       label = cleanLabel(inline[3]);
       rightTail = inline[4] || inline[5] || "";
       end = i + inline[0].length;
-    } else if ((inline = sub.match(/^(?:(<)|([ox]))?-\.+(?![.\->])(.+?)(?:\.+-(>)|\.+-|\.+-([xo])(?=$|\s|\|))/))) {
+    } else if ((inline = sub.match(/^(?:(<)|([ox]))?-\.+(?![.\->])((?:"[^"]*"|[^"])+?)(?:\.+-(>)|\.+-|\.+-([xo])(?=$|\s|\|))/))) {
       style = "dashed";
       leftHead = inline[1] || inline[2] || "";
       label = cleanLabel(inline[3]);
       rightTail = inline[4] || inline[5] || "";
       end = i + inline[0].length;
-    } else if ((inline = sub.match(/^(<)?={2,}(?![=>])(.+?)(?:={2,}(>)|={3,}|={2,}([xo])(?=$|\s|\|))/))) {
+    } else if ((inline = sub.match(/^(<)?={2,}(?![=>])((?:"[^"]*"|[^"])+?)(?:={2,}(>)|={3,}|={2,}([xo])(?=$|\s|\|))/))) {
       leftHead = inline[1] || "";
       label = cleanLabel(inline[2]);
       rightTail = inline[3] || inline[4] || "";
@@ -351,9 +351,8 @@ function parseFlowchart(statements, defaultDir) {
       nodesMap.get(nodeObj.id).label = nodeObj.label;
       nodesMap.get(nodeObj.id).shape = nodeObj.shape;
     }
-    if (groupStack.length > 0) {
-      const currentGrp = groupStack[groupStack.length - 1];
-      if (!currentGrp.nodes.includes(nodeObj.id)) currentGrp.nodes.push(nodeObj.id);
+    for (const grp of groupStack) {
+      if (!grp.nodes.includes(nodeObj.id)) grp.nodes.push(nodeObj.id);
     }
   };
 

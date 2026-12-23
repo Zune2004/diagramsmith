@@ -39,10 +39,20 @@ const topInset = () => bar.getBoundingClientRect().bottom + 10;
 // ------------------------------------------------------------ small helpers
 function md(src) {
   const esc = (s) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
-  const inline = (s) => esc(s)
-    .replace(/`([^`]+)`/g, "<code>$1</code>")
-    .replace(/\*\*([^*]+)\*\*/g, "<strong>$1</strong>")
-    .replace(/\[([^\]]+)\]\((https?:\/\/[^\s)]+|mailto:[^\s)]+)\)/g, '<a href="$2" target="_blank" rel="noopener noreferrer">$1</a>');
+  const inline = (s) => {
+    let t = esc(s), p = "\x00MD";
+    while (t.includes(p)) p += "_";
+    const saved = [];
+    const stash = (v) => `${p}${saved.push(v) - 1}\x01`;
+    const bold = (x) => x.replace(/\*\*([^*]+)\*\*/g, "<strong>$1</strong>");
+    t = t.replace(/`([^`]+)`/g, (_, c) => stash(`<code>${c}</code>`));
+    t = t.replace(/\[([^\]]+)\]\((https?:\/\/[^\s)]+|mailto:[^\s)]+)\)/g, (_, label, url) =>
+      stash(`<a href="${url}" target="_blank" rel="noopener noreferrer">${bold(label)}</a>`));
+    t = bold(t);
+    const reTok = new RegExp(p + "(\\d+)\x01", "g");
+    while (t.includes(p)) t = t.replace(reTok, (_, i) => saved[+i]);
+    return t;
+  };
   let html = "", para = [], list = null, code = null;
   const flushP = () => { if (para.length) { html += "<p>" + inline(para.join(" ")) + "</p>"; para = []; } };
   const flushL = () => { if (list) { html += "<ul>" + list.map((x) => "<li>" + inline(x) + "</li>").join("") + "</ul>"; list = null; } };
@@ -398,7 +408,8 @@ function createView(host, docId, o, styleId = curStyleId) {
   function setQuery(q) {
     query = q.trim().toLowerCase();
     if (!query) { matches = null; render(); return -1; }
-    const nodes = new Set(cur.data.nodes.filter((n) => (n.label + " " + n.tooltip + " " + n.detail).toLowerCase().includes(query)).map((n) => n.id));
+    const base = doc.variants[sidOf() + "|" + doc.base] || Object.values(doc.variants)[0];
+    const nodes = matchNodesInVariant(cur.data, base, query);
     const edges = new Set();
     cur.data.edges.forEach((e, i) => { if (nodes.has(e.from) && nodes.has(e.to)) edges.add(i); });
     matches = { nodes, edges };
@@ -870,7 +881,7 @@ const mainOpts = {
     $("#zoom").textContent = Math.round(V.viewState().k * 100) + "%";
     updateMini(V, vw, vh);
   },
-  onVariant(V) { if (V === activeMain()) syncToolbar(); },
+  onVariant(V) { if (V === activeMain()) { syncToolbar(); if (search.value.trim()) runSearch(); } },
 };
 
 function closePanel() { panel.classList.remove("open"); panel.setAttribute("aria-hidden", "true"); }
@@ -973,6 +984,10 @@ function bindMini(V) {
   s.setAttribute("viewBox", `0 0 ${c.W} ${c.H}`); s.setAttribute("preserveAspectRatio", "none");
   $("use", mini).setAttribute("href", "#" + c.world.id);
   miniScale = { x: w / c.W, y: hh / c.H };
+  const k = V.viewState().k;
+  if (V.host.clientWidth && V.host.clientHeight && k) {
+    updateMini(V, V.host.clientWidth / k, V.host.clientHeight / k);
+  }
 }
 function updateMini(V, vw, vh) {
   const v = V.viewState();
@@ -994,14 +1009,14 @@ const step = { on: false, i: 0, timer: 0 };
 const story = { on: false, k: 0, wait: 0 };
 const nested = Object.keys(D.docs).length > 1;
 const chapterOf = (k) => D.story[k].path.map((id) => oneLine(D.docs[id].title)).join(" › ");
-function stepsStart() {
+function stepsStart(startAt = 0) {
   const V = activeMain(), n = V.doc.steps.length;
   if (!n) return;
   V.deselect(); closePanel();
-  step.on = true; step.i = 0; step.cam = V.camState();
+  step.on = true; step.cam = V.camState();
   stepbar.classList.add("show"); $("#b-steps").setAttribute("aria-pressed", "true"); $("#st-skip").hidden = true;
   $("#st-dots").replaceChildren(...V.doc.steps.map((s, i) => h("button", { type: "button", title: s.title, "aria-label": `Step ${i + 1}: ${s.title}`, onclick: () => showStep(i) })));
-  showStep(0);
+  showStep(clamp(startAt, 0, n - 1));
 }
 // The caption bar. Painted the instant a step is chosen (even while the camera is still travelling there),
 // so the words never lag behind the picture.
@@ -1022,7 +1037,9 @@ function paintStepbar(docId, i) {
   return s;
 }
 function showStep(i) {
-  const V = activeMain(), s = paintStepbar(V.docId, i);
+  const V = activeMain();
+  V.deselect(); closePanel();
+  const s = paintStepbar(V.docId, i);
   if (!s) return;
   step.i = i;
   syncUrlHash();
@@ -1066,6 +1083,7 @@ function navigatePath(path) {
 function storyGo(k) {
   const E = D.story[k];
   if (!E) return;
+  activeMain().deselect(); closePanel();
   story.k = k;
   syncUrlHash();
   clearTimeout(story.wait);
@@ -1138,6 +1156,7 @@ document.addEventListener("pointermove", (e) => {
 function startPresent() {
   const V = activeMain();
   if (present.on || !(nested ? D.story.length : V.doc.steps.length)) return;
+  V.deselect(); closePanel();
   if (!step.on) { if (nested) storyStart(0); else stepsStart(); }
   present.on = true; present.last = Date.now();
   present.tocWas = rootEl.classList.contains("toc-open");
@@ -1181,7 +1200,7 @@ const hexRgb = (hx) => { let t = hx.slice(1); if (t.length === 3) t = [...t].map
 const mixHex = (a, b, k) => { const x = hexRgb(a), y = hexRgb(b); return "#" + x.map((v, i) => Math.round(v + (y[i] - v) * k).toString(16).padStart(2, "0")).join(""); };
 const lum = (hx) => { const [r, g, b] = hexRgb(hx); return 0.299 * r + 0.587 * g + 0.114 * b; };
 const rootEl = document.documentElement;
-let themePref = window.__dsHostTheme || D.theme || (D.dark ? "dark" : store.get("ix-theme") || (matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light"));
+let themePref = window.__dsHostTheme || D.theme || store.get("ix-theme") || (D.dark ? "dark" : (matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light"));
 // Applies the current style's colours to the page chrome. A style with a dark canvas forces the dark chrome and hides the toggle.
 function setTheme(t, persist = true) {
   const ST = curStyle(), nat = isNative();
@@ -1207,9 +1226,10 @@ $("#b-theme").addEventListener("click", () => setTheme(themePref === "dark" ? "l
 // ---- live style menu: every style is pre-rendered, so switching is a cross-fade
 const styleSel = $("#b-style");
 const allViews = () => [...mainStack.map((e) => e.V), ...cards.map((c) => c.view).filter(Boolean)];
-function switchStyle(id) {
+function switchStyle(id, persist = true) {
   if (!styleMap.has(id) || id === curStyleId) return;
-  curStyleId = id; store.set(styleKey, id);
+  curStyleId = id;
+  if (persist) store.set(styleKey, id);
   setTheme(themePref, false);
   allViews().forEach((V) => V.setStyle(id));
   styleSel.value = id;
@@ -1286,6 +1306,19 @@ $("#b-help").addEventListener("click", () => (helpEl.hidden = !helpEl.hidden));
 $("#h-close").addEventListener("click", () => (helpEl.hidden = true));
 helpEl.addEventListener("click", (e) => { if (e.target === helpEl) helpEl.hidden = true; });
 
+function matchNodesInVariant(variantData, baseData, q) {
+  const hit = (n) => (n.label + " " + (n.tooltip || "") + " " + (n.detail || "")).toLowerCase().includes(q);
+  const nodes = new Set();
+  for (const n of variantData.nodes) if (hit(n)) nodes.add(n.id);
+  if (baseData && variantData.alias) {
+    for (const n of baseData.nodes) {
+      const hostId = variantData.alias[n.id];
+      if (hostId && hit(n)) nodes.add(hostId);
+    }
+  }
+  return nodes;
+}
+
 let nextMatch = 0;
 let searchMatches = [];
 function runSearch() {
@@ -1304,10 +1337,11 @@ function runSearch() {
   for (const [docId, docObj] of Object.entries(D.docs)) {
     const baseVar = docObj.variants[`${curStyleId}|${docObj.base}`] || Object.values(docObj.variants)[0];
     if (!baseVar) continue;
-    for (const n of baseVar.nodes) {
-      if ((n.label + " " + (n.tooltip || "") + " " + (n.detail || "")).toLowerCase().includes(q)) {
-        searchMatches.push({ docId, id: n.id, label: n.label });
-      }
+    const live = docId === curV.docId ? curV : mainStack.find((e) => e.docId === docId)?.V;
+    const targetVar = live ? live.cur().data : (docObj.variants[`${curStyleId}|${docObj.initial}`] || baseVar);
+    for (const id of matchNodesInVariant(targetVar, baseVar, q)) {
+      const node = targetVar.nodes.find((n) => n.id === id);
+      searchMatches.push({ docId, id, label: node?.label || id });
     }
   }
 
@@ -1335,7 +1369,7 @@ search.addEventListener("keydown", (e) => {
       setTimeout(() => {
         const V = activeMain();
         V.setQuery(search.value);
-        V.select({ k: "node", id: m.id }, { center: true });
+        V.select({ k: "node", id: V.cur().data.alias?.[m.id] || m.id }, { center: true });
       }, 70);
     }
   } else if (e.key === "Escape") { search.value = ""; runSearch(); search.blur(); }
@@ -1372,6 +1406,17 @@ function exportAs(kind, btn) {
   }
 }
 const exp = $("#exp");
+function placeExportMenu() {
+  const menu = $("#exp .menu");
+  if (!menu || !exp.open) return;
+  menu.style.right = "";
+  const r = menu.getBoundingClientRect(), pad = 8;
+  let dx = 0;
+  if (r.right > innerWidth - pad) dx = innerWidth - pad - r.right;
+  if (r.left + dx < pad) dx = pad - r.left;
+  if (dx) menu.style.right = -dx + "px";
+}
+exp.addEventListener("toggle", placeExportMenu);
 exp.addEventListener("click", (e) => {
   const b = e.target.closest("[data-exp]");
   if (b) {
@@ -1387,8 +1432,8 @@ document.addEventListener("click", (e) => { if (!exp.contains(e.target)) exp.ope
 
 // ---- keyboard
 document.addEventListener("keydown", (e) => {
-  if (e.target === search) return;
-  if (e.target instanceof HTMLElement && /^(INPUT|TEXTAREA)$/.test(e.target.tagName)) return;
+  if (e.target === search || e.defaultPrevented) return;                // e.g. Space or Enter on a focused box already opened it
+  if (e.target instanceof HTMLElement && /^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName)) return;
   if (e.metaKey || e.ctrlKey || e.altKey) return;
   const V = activeMain();
   switch (e.key) {
@@ -1445,37 +1490,54 @@ function syncUrlHash() {
   try { history.replaceState(null, "", target); } catch { /* sandboxed or file: origin */ }
 }
 
-function applyUrlHash() {
+let hashSelTimer = 0;
+function applyUrlHash(fromHashChange = false) {
   noHashSync = true;
+  clearTimeout(hashSelTimer);
   try {
-    if (!location.hash || location.hash.length <= 1) return;
-    const p = new URLSearchParams(location.hash.slice(1));
-    const style = p.get("style");
-    if (style && styleMap.has(style)) switchStyle(style);
-
-    const docId = p.get("doc");
-    if (docId && D.docs[docId] && docId !== activeMain().docId) {
-      openInStage(docId);
+    if (!location.hash || location.hash.length <= 1) {
+      if (!fromHashChange) return;
+      switchStyle(D.style, false);
+      if (step.on) stepsStop();
+      if (activeMain().docId !== D.root) openInStage(D.root);
+      activeMain().deselect();
+      return;
     }
+    const p = new URLSearchParams(location.hash.slice(1));
+    if (!["doc", "step", "select", "style"].some((k) => p.has(k))) return;
+
+    const style = p.get("style");
+    if (style && styleMap.has(style)) switchStyle(style, false);
+    else if (fromHashChange) switchStyle(D.style, false);
 
     const stepParam = p.get("step");
-    if (stepParam != null && !isNaN(+stepParam)) {
-      const idx = +stepParam;
-      if (nested && D.story.length) {
-        storyStart(clamp(idx, 0, D.story.length - 1));
-      } else if (activeMain().doc.steps.length) {
-        showStep(clamp(idx, 0, activeMain().doc.steps.length - 1));
+    const hasStep = stepParam != null && stepParam.trim() !== "" && !isNaN(+stepParam);
+    const docId = p.get("doc");
+    const targetDoc = (docId && D.docs[docId]) ? docId : (fromHashChange ? D.root : null);
+
+    if (hasStep && nested && D.story.length) {
+      const idx = clamp(+stepParam, 0, D.story.length - 1);
+      if (story.on) storyGo(idx);
+      else storyStart(idx);
+    } else {
+      if (!hasStep && fromHashChange && step.on) stepsStop();
+      if (targetDoc && targetDoc !== activeMain().docId) openInStage(targetDoc);
+      if (hasStep && activeMain().doc.steps.length) {
+        const idx = clamp(+stepParam, 0, activeMain().doc.steps.length - 1);
+        if (step.on && !story.on) showStep(idx);
+        else stepsStart(idx);
       }
     }
 
     const selNode = p.get("select");
     if (selNode) {
-      setTimeout(() => {
+      hashSelTimer = setTimeout(() => {
         const V = activeMain();
-        if (V.cur().nodes.has(selNode)) {
-          V.select({ k: "node", id: selNode }, { center: true });
-        }
+        const targetId = V.cur().nodes.has(selNode) ? selNode : V.cur().data.alias?.[selNode];
+        if (targetId) V.select({ k: "node", id: targetId }, { center: true });
       }, 100);
+    } else if (fromHashChange) {
+      activeMain().deselect();
     }
   } finally {
     noHashSync = false;
@@ -1505,6 +1567,7 @@ function applyEmbedOptions() {
 // ------------------------------------------------------------ boot
 function relayout() {
   document.documentElement.style.setProperty("--top", bar.getBoundingClientRect().bottom + 8 + "px");
+  if (exp.open) placeExportMenu();
   const V = activeMain();
   if (V) { bindMini(V); V.layout(); }
 }
@@ -1519,9 +1582,9 @@ function relayout() {
   relayout();
   applyEmbedOptions();
   const hadHash = location.hash.length > 1;
-  applyUrlHash();
+  applyUrlHash(false);
   if (!hadHash) syncUrlHash();
-  addEventListener("hashchange", applyUrlHash);
+  addEventListener("hashchange", () => applyUrlHash(true));
   const outline = $("#ix-outline");
   if (outline) outline.hidden = true;                                // stays in the DOM for crawlers, out of the way for readers
 }

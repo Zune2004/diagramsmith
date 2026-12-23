@@ -73,7 +73,7 @@ button, input, summary { font: inherit; color: inherit; }
 #exp { position: relative; }
 #exp summary { list-style: none; display: inline-flex; align-items: center; }
 #exp summary::-webkit-details-marker { display: none; }
-#exp .menu { position: absolute; right: 0; top: calc(100% + 6px); z-index: 6; display: flex; flex-direction: column; gap: 2px; min-width: 190px;
+#exp .menu { position: absolute; right: 0; top: calc(100% + 6px); z-index: 6; display: flex; flex-direction: column; gap: 2px; min-width: 190px; max-width: calc(100vw - 16px);
   padding: 6px; background: var(--surface); border: 1px solid var(--line); border-radius: var(--r); box-shadow: var(--shadow); }
 #exp .menu button { text-align: left; border-color: transparent; }
 

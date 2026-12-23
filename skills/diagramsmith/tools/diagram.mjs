@@ -193,9 +193,38 @@ function defaultOut(input, ext) {
 
 export function buildMermaidConfig(style, opts = {}) {
   const mm = style?.mermaid || {};
+  const presetInk = PRESETS[style?.id]?.ink;
+  // Only an ink on the same side (light or dark) as the preset's: Mermaid's box fills stay the preset's, so light
+  // ink on a light preset would vanish inside the boxes. Notes keep their own dark-on-yellow text.
+  const isLight = (c) => getRelativeLuminance(c) > 0.18;
+  const ink = style?.ink && presetInk && style.ink.toLowerCase() !== presetInk.toLowerCase() && isLight(style.ink) === isLight(presetInk) ? style.ink : null;
+  const inkVars = ink ? {
+    primaryTextColor: ink,
+    secondaryTextColor: ink,
+    tertiaryTextColor: ink,
+    nodeTextColor: ink,
+    textColor: ink,
+    lineColor: ink,
+    titleColor: ink,
+    actorTextColor: ink,
+    signalTextColor: ink,
+    labelTextColor: ink,
+    loopTextColor: ink,
+    labelColor: ink,
+    classText: ink,
+    taskTextColor: ink,
+    taskTextOutsideColor: ink,
+    taskTextDarkColor: ink,
+    taskTextLightColor: ink,
+    commitLabelColor: ink,
+    tagLabelColor: ink,
+  } : null;
+  const vars = !opts.theme && (mm.vars || inkVars)
+    ? { ...(mm.vars || {}), ...(inkVars || {}) }
+    : undefined;
   return {
     theme: opts.theme || mm.theme || "default",
-    ...(mm.vars && !opts.theme ? { themeVariables: mm.vars } : {}),
+    ...(vars ? { themeVariables: vars } : {}),
   };
 }
 
@@ -330,8 +359,31 @@ function selfLoop(el, label, dy) {
   return [[cx, cy], [x, cy - d], [x, cy], [x, cy + d], [cx, cy]];
 }
 
+function groupTopRoom(label, fontSize) {
+  const lbl = textSize(label, fontSize - 2);
+  return { lbl, topRoom: Math.max(44, Math.ceil(20 + lbl.height / 2 + 12)) };
+}
+
+function encloseBoxes(boxes, label, fontSize, pad = 24) {
+  let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
+  for (const b of boxes) {
+    minX = Math.min(minX, b.x);
+    maxX = Math.max(maxX, b.x + b.width);
+    minY = Math.min(minY, b.y);
+    maxY = Math.max(maxY, b.y + b.height);
+  }
+  const { lbl, topRoom } = groupTopRoom(label, fontSize);
+  const width = Math.max(maxX - minX + pad * 2, lbl.width + 28);
+  return {
+    x: minX - pad,
+    y: minY - topRoom,
+    width,
+    height: (maxY - minY) + topRoom + pad,
+  };
+}
+
 // Iterative depth-bounded layout fallback when dagre.layout exceeds recursion limit.
-function layoutIterative(g, nodes, edges, groups, direction = "TB", nid = (id) => id) {
+function layoutIterative(g, nodes, edges, orderedGroups, direction = "TB", nid = (id) => id, fontSize = 20) {
   const isTB = direction === "TB" || direction === "BT";
   const inDegree = new Map();
   const adj = new Map();
@@ -448,27 +500,28 @@ function layoutIterative(g, nodes, edges, groups, direction = "TB", nid = (id) =
     graphObj.height = totalHeight;
   }
 
-  for (const gr of groups) {
-    const memberIds = new Set(gr.nodes || []);
-    let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
-    for (const id of memberIds) {
+  for (let i = orderedGroups.length - 1; i >= 0; i--) {
+    const ag = orderedGroups[i];
+    const boxes = [];
+    for (const id of ag.members) {
       const p = g.node(nid(id));
       if (!p) continue;
       const w = p.width || 140, h = p.height || 64;
-      minX = Math.min(minX, p.x - w / 2);
-      maxX = Math.max(maxX, p.x + w / 2);
-      minY = Math.min(minY, p.y - h / 2);
-      maxY = Math.max(maxY, p.y + h / 2);
+      boxes.push({ x: p.x - w / 2, y: p.y - h / 2, width: w, height: h });
     }
-    const pad = 24;
-    const gBox = g.node(`__group_${gr.id}`) || {};
-    if (minX !== Infinity) {
-      gBox.x = (minX + maxX) / 2;
-      gBox.y = (minY + maxY) / 2;
-      gBox.width = (maxX - minX) + pad * 2;
-      gBox.height = (maxY - minY) + pad * 2;
-    } else {
-      gBox.x = margin; gBox.y = margin; gBox.width = 100; gBox.height = 100;
+    for (const ch of ag.children) {
+      const cp = g.node(`__group_${ch.gr.id}`);
+      if (cp && cp.width) {
+        boxes.push({ x: cp.x - cp.width / 2, y: cp.y - cp.height / 2, width: cp.width, height: cp.height });
+      }
+    }
+    const gBox = g.node(`__group_${ag.gr.id}`);
+    if (gBox && boxes.length) {
+      const rect = encloseBoxes(boxes, ag.gr.label ?? ag.gr.id, fontSize);
+      gBox.x = rect.x + rect.width / 2;
+      gBox.y = rect.y + rect.height / 2;
+      gBox.width = rect.width;
+      gBox.height = rect.height;
     }
   }
 
@@ -524,19 +577,52 @@ export function specToScene(spec, metaOut, style = resolveStyle(spec), warn = co
 
   const nid = (id) => `n:${id}`;
 
+  // --- group nesting: B is nested in A when all known members of B belong to A
+  const activeGroups = [];
+  for (let idx = 0; idx < groups.length; idx++) {
+    const gr = groups[idx];
+    const members = [...new Set((gr.nodes || []).filter((m) => ids.has(m)))];
+    if (!members.length) continue;
+    activeGroups.push({ gr, idx, members, memberSet: new Set(members), children: [], parent: null, depth: 0 });
+  }
+  for (const child of activeGroups) {
+    let best = null;
+    for (const cand of activeGroups) {
+      if (cand === child) continue;
+      if (cand.members.length < child.members.length) continue;
+      if (cand.members.length === child.members.length && cand.idx >= child.idx) continue;
+      if (!child.members.every((m) => cand.memberSet.has(m))) continue;
+      if (
+        !best ||
+        cand.members.length < best.members.length ||
+        (cand.members.length === best.members.length && cand.idx > best.idx)
+      ) {
+        best = cand;
+      }
+    }
+    if (best) {
+      child.parent = best;
+      best.children.push(child);
+    }
+  }
+  const depthOf = (ag) => (ag.parent ? 1 + depthOf(ag.parent) : 0);
+  for (const ag of activeGroups) ag.depth = depthOf(ag);
+  const orderedGroups = [...activeGroups].sort((a, b) => a.depth - b.depth || a.idx - b.idx);
+
   // --- layout
-  const g = new dagre.graphlib.Graph({ compound: groups.length > 0, multigraph: true });
+  const g = new dagre.graphlib.Graph({ compound: orderedGroups.length > 0, multigraph: true });
   g.setGraph({
     rankdir: spec.direction || "TB",
-    nodesep: (spec.nodeSpacing || dens.nodeSpacing) + (groups.length ? 40 : 0),
-    ranksep: (spec.rankSpacing || dens.rankSpacing) + (groups.length ? 30 : 0),
+    nodesep: (spec.nodeSpacing || dens.nodeSpacing) + (orderedGroups.length ? 40 : 0),
+    ranksep: (spec.rankSpacing || dens.rankSpacing) + (orderedGroups.length ? 30 : 0),
     edgesep: 30, marginx: 30, marginy: 30,
   });
   g.setDefaultEdgeLabel(() => ({}));
   for (const n of nodes) g.setNode(nid(n.id), nodeSize(n, n.fontSize || fontSize));
-  for (const gr of groups) {
-    g.setNode(`__group_${gr.id}`, { paddingTop: 40 });
-    for (const m of gr.nodes || []) if (ids.has(m)) g.setParent(nid(m), `__group_${gr.id}`);
+  for (const ag of orderedGroups) {
+    g.setNode(`__group_${ag.gr.id}`, { paddingTop: 40 });
+    for (const m of ag.members) g.setParent(nid(m), `__group_${ag.gr.id}`);
+    if (ag.parent) g.setParent(`__group_${ag.gr.id}`, `__group_${ag.parent.gr.id}`);
   }
   for (let i = edges.length - 1; i >= 0; i--) {
     const e = edges[i];
@@ -547,7 +633,7 @@ export function specToScene(spec, metaOut, style = resolveStyle(spec), warn = co
     dagre.layout(g);
   } catch (err) {
     if (err instanceof RangeError || (err && /call stack/i.test(err.message))) {
-      layoutIterative(g, nodes, edges, groups, spec.direction || "TB", nid);
+      layoutIterative(g, nodes, edges, orderedGroups, spec.direction || "TB", nid, fontSize);
     } else {
       throw err;
     }
@@ -557,15 +643,76 @@ export function specToScene(spec, metaOut, style = resolveStyle(spec), warn = co
   const byId = new Map();
   const titleOffset = spec.title ? 70 : 0;
 
-  // --- groups first (drawn underneath)
-  for (const gr of groups) {
-    const box = g.node(`__group_${gr.id}`);
-    if (!box || !box.width) continue;
+  // Compute final node positions and track moved nodes (explicit x/y differing from layout)
+  const nodeLayout = new Map();
+  const movedOffsets = new Map();
+  for (const n of nodes) {
+    const p = g.node(nid(n.id));
+    const cx = n.x ?? p.x;
+    const cy = (n.y ?? p.y) + titleOffset;
+    const dx = cx - p.x;
+    const dy = cy - (p.y + titleOffset);
+    if (Math.abs(dx) > 1e-6 || Math.abs(dy) > 1e-6) {
+      movedOffsets.set(n.id, { dx, dy });
+    }
+    const sz = n.shape === "text" ? textSize(n.label ?? n.id, n.fontSize || fontSize) : p;
+    nodeLayout.set(n.id, {
+      cx, cy,
+      box: { x: cx - sz.width / 2, y: cy - sz.height / 2, width: sz.width, height: sz.height },
+      p,
+    });
+  }
+
+  // Compute group boxes inner-first so outer zones enclose nested ones and moved members
+  const groupBoxes = new Map();
+  const groupHasMoved = new Set();
+  for (let i = orderedGroups.length - 1; i >= 0; i--) {
+    const ag = orderedGroups[i];
+    const hasMoved = ag.members.some((m) => movedOffsets.has(m)) || ag.children.some((c) => groupHasMoved.has(c));
+    if (hasMoved) {
+      groupHasMoved.add(ag);
+      const boxes = [];
+      for (const m of ag.members) {
+        const nl = nodeLayout.get(m);
+        if (nl) boxes.push(nl.box);
+      }
+      for (const ch of ag.children) {
+        const cb = groupBoxes.get(ch);
+        if (cb) boxes.push(cb);
+      }
+      if (boxes.length) groupBoxes.set(ag, encloseBoxes(boxes, ag.gr.label ?? ag.gr.id, fontSize));
+    } else {
+      const box = g.node(`__group_${ag.gr.id}`);
+      if (!box || !box.width) continue;
+      let rect = { x: box.x - box.width / 2, y: box.y - box.height / 2 + titleOffset, width: box.width, height: box.height };
+      if (ag.children.length) {
+        const { lbl, topRoom } = groupTopRoom(ag.gr.label ?? ag.gr.id, fontSize);
+        let left = rect.x, right = rect.x + rect.width, top = rect.y, bottom = rect.y + rect.height;
+        for (const ch of ag.children) {
+          const cb = groupBoxes.get(ch);
+          if (!cb) continue;
+          left = Math.min(left, cb.x - 16);
+          right = Math.max(right, cb.x + cb.width + 16);
+          top = Math.min(top, cb.y - topRoom);
+          bottom = Math.max(bottom, cb.y + cb.height + 16);
+        }
+        right = Math.max(right, left + lbl.width + 28);
+        rect = { x: left, y: top, width: right - left, height: bottom - top };
+      }
+      groupBoxes.set(ag, rect);
+    }
+  }
+
+  // --- groups first (drawn underneath, outer before inner)
+  for (const ag of orderedGroups) {
+    const rectBox = groupBoxes.get(ag);
+    if (!rectBox) continue;
+    const gr = ag.gr;
     const [stroke, bg] = colors(gr.color || "gray");
     const gst = { dashed: ["dashed", 35], solid: ["solid", 30], filled: ["solid", 55] }[style.groupStyle] || ["dashed", 35];
     const rectBg = gr.fill === false ? "transparent" : bg;
     const rect = base("rectangle", {
-      x: box.x - box.width / 2, y: box.y - box.height / 2 + titleOffset, width: box.width, height: box.height,
+      ...rectBox,
       strokeColor: stroke, backgroundColor: rectBg, fillStyle: "solid",
       opacity: gst[1] + (style.mode === "dark" ? 25 : 0), strokeStyle: gst[0], strokeWidth: 1, roughness, roundness: round ? { type: 3 } : null,
     });
@@ -576,8 +723,7 @@ export function specToScene(spec, metaOut, style = resolveStyle(spec), warn = co
 
   // --- nodes
   for (const n of nodes) {
-    const p = g.node(nid(n.id));
-    const cx = n.x ?? p.x, cy = (n.y ?? p.y) + titleOffset;
+    const { cx, cy, p } = nodeLayout.get(n.id);
     const [stroke, bg] = colors(n.color);
     const shape = n.shape === "text" ? "text" : ["ellipse", "diamond"].includes(n.shape) ? n.shape : "rectangle";
     if (shape === "text") {
@@ -614,12 +760,66 @@ export function specToScene(spec, metaOut, style = resolveStyle(spec), warn = co
   }
 
   // --- edges
+  const movedPairGroups = new Map();
   edges.forEach((e, i) => {
-    const pts = g.edge({ v: nid(e.from), w: nid(e.to), name: `e${i}` }).points.map((p) => [p.x, p.y + titleOffset]);
+    if (e.from !== e.to && (movedOffsets.has(e.from) || movedOffsets.has(e.to))) {
+      const key = e.from < e.to ? `${e.from}\0${e.to}` : `${e.to}\0${e.from}`;
+      if (!movedPairGroups.has(key)) movedPairGroups.set(key, []);
+      movedPairGroups.get(key).push(i);
+    }
+  });
+
+  edges.forEach((e, i) => {
+    const lp = g.edge({ v: nid(e.from), w: nid(e.to), name: `e${i}` });
     const src = byId.get(e.from), dst = byId.get(e.to);
-    if (src === dst) pts.splice(0, pts.length, ...selfLoop(src, g.edge({ v: nid(e.from), w: nid(e.to), name: `e${i}` }), titleOffset));
+    const touchesMoved = movedOffsets.has(e.from) || movedOffsets.has(e.to);
+    let pts;
+    let labelPos = { x: lp.x, y: lp.y + titleOffset };
+
+    if (src === dst) {
+      const off = movedOffsets.get(e.from) || { dx: 0, dy: 0 };
+      const movedLp = { x: lp.x + off.dx, y: lp.y + off.dy };
+      pts = selfLoop(src, movedLp, titleOffset);
+      labelPos = { x: movedLp.x, y: movedLp.y + titleOffset };
+    } else if (touchesMoved) {
+      const sc = [src.x + src.width / 2, src.y + src.height / 2];
+      const dc = [dst.x + dst.width / 2, dst.y + dst.height / 2];
+      const key = e.from < e.to ? `${e.from}\0${e.to}` : `${e.to}\0${e.from}`;
+      const siblings = movedPairGroups.get(key);
+      if (siblings && siblings.length > 1) {
+        const [uId, vId] = e.from < e.to ? [e.from, e.to] : [e.to, e.from];
+        const uEl = byId.get(uId), vEl = byId.get(vId);
+        const ux = uEl.x + uEl.width / 2, uy = uEl.y + uEl.height / 2;
+        const vx = vEl.x + vEl.width / 2, vy = vEl.y + vEl.height / 2;
+        const dx = vx - ux, dy = vy - uy, dist = Math.hypot(dx, dy) || 1;
+        const nx = -dy / dist, ny = dx / dist;
+        let maxW = 0, maxH = 0;
+        for (const si of siblings) {
+          const se = edges[si];
+          if (se.label) {
+            const sz = textSize(se.label, fontSize - 4);
+            maxW = Math.max(maxW, sz.width);
+            maxH = Math.max(maxH, sz.height);
+          }
+        }
+        const sx = Math.abs(nx) > 0.1 ? (maxW + 16) / Math.abs(nx) : Infinity;
+        const sy = Math.abs(ny) > 0.1 ? (maxH + 16) / Math.abs(ny) : Infinity;
+        const step = Math.max(36, Math.min(sx, sy));
+        const slot = siblings.indexOf(i) - (siblings.length - 1) / 2;
+        const midPt = [(sc[0] + dc[0]) / 2 + slot * step * nx, (sc[1] + dc[1]) / 2 + slot * step * ny];
+        pts = [sc, midPt, dc];
+        labelPos = { x: midPt[0], y: midPt[1] };
+      } else {
+        pts = [sc, dc];
+      }
+    } else {
+      pts = lp.points.map((p) => [p.x, p.y + titleOffset]);
+    }
     pts[0] = clipToShape(src, pts[1]);
     pts[pts.length - 1] = clipToShape(dst, pts[pts.length - 2]);
+    if (touchesMoved && src !== dst && pts.length === 2) {
+      labelPos = { x: (pts[0][0] + pts[1][0]) / 2, y: (pts[0][1] + pts[1][1]) / 2 };
+    }
     const [x0, y0] = pts[0];
     const rel = pts.map(([x, y]) => [x - x0, y - y0]);
     const xs = rel.map((p) => p[0]), ys = rel.map((p) => p[1]);
@@ -643,8 +843,7 @@ export function specToScene(spec, metaOut, style = resolveStyle(spec), warn = co
     for (const el of [src, dst]) if (el && el.type !== "text") (el.boundElements ||= []).push({ type: "arrow", id: arrow.id });
     elements.push(tag(arrow, { k: "edge", id: i }));
     if (e.label) {
-      const lp = g.edge({ v: nid(e.from), w: nid(e.to), name: `e${i}` });
-      const t = textEl(e.label, lp.x, lp.y + titleOffset, fontSize - 4, fontFamily, stroke, arrow.id);
+      const t = textEl(e.label, labelPos.x, labelPos.y, fontSize - 4, fontFamily, stroke, arrow.id);
       arrow.boundElements = [{ type: "text", id: t.id }];
       elements.push(tag(t, { k: "edge", id: i, lbl: 1 }));
     }
@@ -652,8 +851,12 @@ export function specToScene(spec, metaOut, style = resolveStyle(spec), warn = co
 
   // --- title
   if (spec.title) {
-    const gw = g.graph().width || 600;
-    elements.push(tag(textEl(spec.title, gw / 2, 30, 30, fontFamily, style.ink), { k: "title" }));
+    let mid = (g.graph().width || 600) / 2;
+    if (movedOffsets.size) {                             // pinned nodes: centre over what is really drawn
+      const boxes = [...nodeLayout.values()].map((l) => l.box);
+      mid = (Math.min(...boxes.map((b) => b.x)) + Math.max(...boxes.map((b) => b.x + b.width))) / 2;
+    }
+    elements.push(tag(textEl(spec.title, mid, 30, 30, fontFamily, style.ink), { k: "title" }));
   }
 
   // Free-floating annotations: [{ text, x, y, color }]
@@ -1291,22 +1494,30 @@ function styleCommand(args, opts) {
 async function check(opts = {}) {
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "diagram-check-"));
   console.log(`chrome: ${findChrome() || "(none found)"}`);
-  const mmd = path.join(tmp, "t.mmd");
-  fs.writeFileSync(mmd, "flowchart TB\n  A[Start] --> B{OK?}\n  B -->|yes| C[Done]\n");
-  if (resolveMermaidCli()) {
-    renderMermaid(mmd, { out: path.join(tmp, "t-mermaid.svg") });
-  } else {
-    console.log("info skipping static Mermaid render (@mermaid-js/mermaid-cli not installed)");
+  try {
+    const mmd = path.join(tmp, "t.mmd");
+    fs.writeFileSync(mmd, "flowchart TB\n  A[Start] --> B{OK?}\n  B -->|yes| C[Done]\n");
+    if (resolveMermaidCli()) {
+      renderMermaid(mmd, { out: path.join(tmp, "t-mermaid.svg") });
+    } else {
+      console.log("info skipping static Mermaid render (@mermaid-js/mermaid-cli not installed)");
+    }
+    const spec = path.join(tmp, "t.json");
+    fs.writeFileSync(spec, JSON.stringify({ direction: "TB", nodes: [{ id: "a", label: "Start" }, { id: "b", label: "Done", color: "green" }], edges: [{ from: "a", to: "b", label: "go" }] }));
+    await renderExcalidraw(spec, { out: path.join(tmp, "t-excalidraw.png") });
+    await renderInteractive(spec, { out: path.join(tmp, "t-interactive.html"), strict: opts.strict });
+    if (process.exitCode) die("interactive viewer self-test failed");
+    await renderInteractive(spec, { out: path.join(tmp, "t-blueprint.html"), preset: "blueprint", strict: opts.strict });
+    if (process.exitCode) die("interactive viewer self-test failed (blueprint preset)");
+    await renderExcalidraw(spec, { out: path.join(tmp, "t-midnight.png"), preset: "midnight" });
+    console.log(`OK - all renderers work (outputs in ${tmp})`);
+  } catch (err) {
+    if (err && typeof err === "object") {
+      err.exitCode = 1;
+      delete err.mermaidSource;
+    }
+    throw err;
   }
-  const spec = path.join(tmp, "t.json");
-  fs.writeFileSync(spec, JSON.stringify({ direction: "TB", nodes: [{ id: "a", label: "Start" }, { id: "b", label: "Done", color: "green" }], edges: [{ from: "a", to: "b", label: "go" }] }));
-  await renderExcalidraw(spec, { out: path.join(tmp, "t-excalidraw.png") });
-  await renderInteractive(spec, { out: path.join(tmp, "t-interactive.html"), strict: opts.strict });
-  if (process.exitCode) die("interactive viewer self-test failed");
-  await renderInteractive(spec, { out: path.join(tmp, "t-blueprint.html"), preset: "blueprint", strict: opts.strict });
-  if (process.exitCode) die("interactive viewer self-test failed (blueprint preset)");
-  await renderExcalidraw(spec, { out: path.join(tmp, "t-midnight.png"), preset: "midnight" });
-  console.log(`OK - all renderers work (outputs in ${tmp})`);
 }
 
 function hasDemoScript() {

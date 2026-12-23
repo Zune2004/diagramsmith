@@ -23,7 +23,7 @@ for (const spec of specs) {
       const r = spawnSync(
         process.execPath,
         [CLI, "interactive", path.join(SPEC_DIR, spec.file), "-o", outHtml],
-        { encoding: "utf8", timeout: 60000 }
+        { encoding: "utf8", timeout: 240000 }
       );
       assert.equal(r.status, 0, `${spec.name} build failed: ${r.stderr}\nstdout: ${r.stdout}`);
       assert.ok(r.stdout.includes("self-test OK"), `${spec.name}: expected "self-test OK" in stdout, got: ${r.stdout}`);

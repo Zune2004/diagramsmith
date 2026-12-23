@@ -14,6 +14,16 @@
 - **Embeds:** `tour="false"` turns off a `?tour=1` in the `src`, and the theme button reacts to the first click when the theme came from the URL.
 - **MCP server:** a malformed message without an id gets an `Invalid Request` reply instead of silence.
 
+- **Nested zones:** a zone inside a bigger zone (nested Mermaid `subgraph`s, or a group whose nodes are all listed in another group too) is drawn inside it. Before, one of the two was lost. In the explorer the outermost zone folds, with everything in it.
+- **Pinned nodes (`x`/`y`):** arrows, labels, zones and the title now follow a pinned node instead of staying where the automatic layout had put it.
+- **Links to a step (`#step=`) on a page with a single diagram** open the step bar, and changing the `#...` part of the address (or going Back) returns the diagram, step, selection and style to match.
+- **Search and folded zones:** searching for something inside a folded zone highlights and opens that zone. Before, the whole diagram went dim and Enter did nothing.
+- **Tour and Presenter mode:** clicking a box during a tour no longer keeps the next steps dimmed, and Space on a focused box no longer starts autoplay.
+- **Explorer details:** bold markers inside `code` or link addresses are left alone; a visitor's light/dark choice survives a reload of a `--dark` page; the Export menu stays on screen on small phones; the minimap frame is right after folding a zone; typing in the style menu no longer triggers shortcuts.
+- **A one-node zone marked `"collapsed": true`** starts folded.
+- **Mermaid:** a quoted link label may contain an arrow (`A -- "send --> receive" --> B`), and a custom `ink` colour also reaches static Mermaid renders when it stays readable on the preset's boxes.
+- **`check`** exits 1 when a renderer fails because no browser was found (it returned 2).
+
 ## 0.4.5 (2026-12-23)
 
 - **Security:** a node `"drill": "file.json"` can no longer pull in a file from outside the folder of the root spec (`../x.json`, absolute or UNC paths, symlinks and junctions are all checked). The planner prints a warning and skips that drill. **Behaviour change:** keep drill files inside the spec's folder or a subfolder of it.
