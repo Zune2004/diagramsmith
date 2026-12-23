@@ -469,86 +469,99 @@ function parseFlowchart(statements, defaultDir) {
 }
 
 function parseStateDiagram(lines) {
-  let direction = "TB";
-  const nodesMap = new Map();
+  const id = /(?:(?!-->)[^\s:{}"<\[\],;])+/.source;
+  const suffix = `(?::::${id})?`;
+  const endpoint = `(\\[\\*\\]|${id})${suffix}`;
+  const transition = new RegExp(`^${endpoint}\\s*-->\\s*${endpoint}(?:\\s*:\\s*(.*))?$`);
+  const declaration = new RegExp(`^(?:state\\s+(?:"(.*?)"\\s+as\\s+)?)?(${id})${suffix}\\s*(?:<<(choice|fork|join)>>|({)|:(.*))?$`, "i");
+  // Reserve even names that appear after the corresponding marker.
+  const reserved = new Set(lines.join("\n").match(new RegExp(id, "g")));
+  const nodes = new Map();
   const edges = [];
-  let startCount = 0;
-  let endCount = 0;
-  let inNote = false;
+  const stack = [];
+  const composites = new Map();
+  const counts = { start: 0, end: 0 };
+  let direction = "TB";
+  let skipUntil;
 
-  for (const line of lines) {
-    if (inNote) {
-      if (/^end\s+note$/i.test(line)) inNote = false;
+  function state(name, marker) {
+    let node;
+    if (name === "[*]") {
+      do {
+        const n = ++counts[marker];
+        name = "_" + marker + (n === 1 ? "" : n);
+      } while (reserved.has(name));
+      const start = marker === "start";
+      node = { id: name, label: start ? "Start" : "End", shape: "ellipse", color: start ? "blue" : "gray" };
+      if (stack.length) stack.at(-1)[marker] ??= name;
+    } else {
+      if (nodes.has(name)) return nodes.get(name);
+      node = { id: name, label: name, shape: "rectangle" };
+    }
+    nodes.set(name, node);
+    for (const group of stack) group.nodes.push(name);
+    return node;
+  }
+
+  for (const raw of lines) {
+    const line = raw.replace(/\s*;+$/, "");
+    if (skipUntil) {
+      if (skipUntil.test(line)) skipUntil = null;
       continue;
     }
-
-    if (/^note\b/i.test(line)) {
-      if (!line.includes(":")) inNote = true;
+    if (/^note(?:\s|$)/i.test(line)) {
+      if (!line.includes(":")) skipUntil = /^end\s+note$/i;
       continue;
     }
-
-    if (/^direction\s+(LR|RL|TB|TD|BT)$/i.test(line)) {
-      const d = line.match(/^direction\s+(LR|RL|TB|TD|BT)$/i)[1].toUpperCase();
-      direction = d === "TD" ? "TB" : d;
+    if (/^accDescr\s*\{/i.test(line) && !line.includes("}")) skipUntil = /}/;
+    if (/^(?:classDef|class|style|scale|hide empty description)(?:\s|$)|^acc(?:Title|Descr)(?:\s|:|\{|$)|^--$/i.test(line)) continue;
+    if (line === "}") {
+      stack.pop();
       continue;
     }
-
-    // State description: state "Desc" as S1
-    const stateMatch = line.match(/^state\s+"(.*?)"\s+as\s+([A-Za-z0-9_-]+)/i);
-    if (stateMatch) {
-      nodesMap.set(stateMatch[2], {
-        id: stateMatch[2],
-        label: cleanLabel(stateMatch[1]),
-        shape: "rectangle"
-      });
+    const dir = line.match(/^direction\s+(LR|RL|TB|TD|BT)$/i);
+    if (dir) {
+      const d = dir[1].toUpperCase();
+      if (!stack.length) direction = d === "TD" ? "TB" : d;
       continue;
     }
-
-    // Transition line: S1 --> S2 : Label
-    const transMatch = line.match(/^(\[\*\]|[A-Za-z0-9_-]+)\s*-->\s*(\[\*\]|[A-Za-z0-9_-]+)(?:\s*:\s*(.*))?$/);
-    if (transMatch) {
-      let from = transMatch[1];
-      let to = transMatch[2];
-      const label = cleanLabel(transMatch[3] || "");
-
-      if (from === "[*]") {
-        const startId = "_start" + (++startCount > 1 ? startCount : "");
-        nodesMap.set(startId, { id: startId, label: "Start", shape: "ellipse", color: "blue" });
-        from = startId;
-      } else if (!nodesMap.has(from)) {
-        nodesMap.set(from, { id: from, label: from, shape: "rectangle" });
-      }
-
-      if (to === "[*]") {
-        const endId = "_end" + (++endCount > 1 ? endCount : "");
-        nodesMap.set(endId, { id: endId, label: "End", shape: "ellipse", color: "gray" });
-        to = endId;
-      } else if (!nodesMap.has(to)) {
-        nodesMap.set(to, { id: to, label: to, shape: "rectangle" });
-      }
-
-      const edge = { from, to };
-      if (label) edge.label = label;
-      edges.push(edge);
+    const arrow = line.match(transition);
+    if (arrow) {
+      const from = state(arrow[1], "start").id;
+      const to = state(arrow[2], "end").id;
+      const label = cleanLabel(arrow[3]);
+      edges.push(label ? { from, to, label } : { from, to });
       continue;
     }
-
-    // State description: Id : description
-    const descMatch = line.match(/^([A-Za-z0-9_-]+)\s*:\s*(.*)$/);
-    if (descMatch) {
-      const id = descMatch[1];
-      const desc = cleanLabel(descMatch[2]);
-      if (nodesMap.has(id)) {
-        nodesMap.get(id).label = desc || id;
-      } else {
-        nodesMap.set(id, { id, label: desc || id, shape: "rectangle" });
-      }
+    const match = line.match(declaration);
+    if (!match) continue;
+    const [, alias, name, kind, open, description] = match;
+    const node = state(name);
+    if (alias !== undefined || description !== undefined) node.label = cleanLabel(alias ?? description) || name;
+    if (kind) node.shape = kind.toLowerCase() === "choice" ? "diamond" : "rectangle";
+    if (open) {
+      const group = composites.get(name) || { id: name, nodes: [] };         // a composite may be opened twice
+      composites.set(name, group);
+      stack.push(group);
     }
   }
 
-  return {
-    direction,
-    nodes: Array.from(nodesMap.values()),
-    edges
-  };
+  // Resolve inner groups first so empty composites remain ordinary members.
+  const groups = [];
+  for (const group of [...composites.values()].reverse()) {
+    const members = group.nodes.filter(name => nodes.has(name));
+    if (!members.length) {
+      composites.delete(group.id);
+      continue;
+    }
+    group.start ??= members[0];
+    group.end ??= members.at(-1);
+    groups.push({ id: group.id, label: nodes.get(group.id).label, nodes: members });
+    nodes.delete(group.id);
+  }
+  for (const edge of edges) {
+    edge.from = composites.get(edge.from)?.end ?? edge.from;
+    edge.to = composites.get(edge.to)?.start ?? edge.to;
+  }
+  return { direction, nodes: [...nodes.values()], edges, ...(groups.length ? { groups: groups.reverse() } : {}) };
 }

@@ -49,9 +49,15 @@
   // non-transparent background decides, so a dark diagram is not dropped onto a light website.
   function pageTheme(el) {
     for (let node = el.parentElement; node; node = node.parentElement) {
-      const m = /^rgba?\(\s*(\d+)[,\s]+(\d+)[,\s]+(\d+)(?:[,\s/]+([\d.]+))?\s*\)$/.exec(getComputedStyle(node).backgroundColor);
-      if (!m || (m[4] !== undefined && Number(m[4]) === 0)) continue;   // transparent: keep walking up
-      const lum = (0.299 * +m[1] + 0.587 * +m[2] + 0.114 * +m[3]) / 255;
+      const color = getComputedStyle(node).backgroundColor;
+      const m = /^(rgba?\(|oklch\(|oklab\(|lch\(|lab\(|color\(srgb\s+)([^()]*)\)$/i.exec(color);
+      if (!m) continue;
+      const [r, g, b, alpha] = m[2].trim().split(/[,\s/]+/);
+      if (!b || parseFloat(alpha) === 0) continue;
+      const channel = value => parseFloat(value) / (value.endsWith("%") ? 100 : /^rgb/i.test(m[1]) ? 255 : 1);
+      const lum = /^(rgb|color)/i.test(m[1])
+        ? 0.299 * channel(r) + 0.587 * channel(g) + 0.114 * channel(b)
+        : parseFloat(r) / (/^ok/i.test(m[1]) && !r.endsWith("%") ? 1 : 100);
       return lum < 0.4 ? "dark" : "light";
     }
     return null;

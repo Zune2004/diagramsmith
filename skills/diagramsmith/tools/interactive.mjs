@@ -139,12 +139,12 @@ function autoTour(spec, { allowSmall = false } = {}) {
     const names = ids.map((id) => oneLine(byId.get(id).label ?? id));
     const title = names.join(" · ");
     const text = ids.map((id) => str(byId.get(id).tooltip) || firstLine(byId.get(id).detail)).filter(Boolean).join(" ");
-    return { title: title.length > 70 ? title.slice(0, 67) + "..." : title, text, notes: "", dive: [], nodes: ids, edges: [...into, ...within] };
+    return { title: title.length > 70 ? Array.from(title).slice(0, 67).join("") + "..." : title, text, notes: "", dive: [], nodes: ids, edges: [...into, ...within] };
   });
 }
 const firstLine = (md) => {
   const l = str(md).split("\n").map((x) => x.trim()).find((x) => x && !x.startsWith("```")) || "";
-  return l.replace(/^[-*]\s+/, "").replace(/[*`]/g, "").replace(/\[([^\]]+)\]\([^)]*\)/g, "$1").slice(0, 160);
+  return Array.from(l.replace(/^[-*]\s+/, "").replace(/[*`]/g, "").replace(/\[([^\]]+)\]\([^)]*\)/g, "$1")).slice(0, 160).join("");
 };
 
 // One continuous walk through every diagram: a doc's steps in order, diving into the nested diagrams a step

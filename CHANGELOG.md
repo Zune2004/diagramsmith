@@ -3,7 +3,8 @@
 ## Unreleased
 
 - **Mermaid flowcharts import correctly in `interactive` and `excalidraw`:** `&`, `-->`, `;` and `%%` inside a label stay text; `classDef`, `class`, `click` and `linkStyle` lines no longer show up as boxes; trailing `;`, `:::class`, `A --yes--> B`, `--> |yes|`, longer arrows, `--x`/`--o` ends, `~~~`, `[[ ]]`, `((( )))` and `>flag]` shapes, multi-word subgraph titles and YAML front matter are read as Mermaid reads them. `direction` inside a subgraph no longer turns the whole diagram.
-- **Mermaid state diagrams:** `Idle : Waiting for input` sets the state's label, and notes are skipped.
+- **Mermaid state diagrams** import properly: state names in any script, states without arrows, composite states (drawn as zones, nested ones too), `<<choice>>`, descriptions such as `Idle : Waiting for input`, and trailing `;`. Notes and styling lines are skipped, and `direction` inside a composite no longer turns the whole diagram.
+- **Embeds with `theme="auto"`** also recognise dark pages whose colours are written as `oklch()`, `lab()` and similar.
 - **Re-rendering a `.excalidraw` file** to an image with the same base name works again (it stopped with "output file would overwrite input file").
 - **Per-node `fontSize`** now also sizes the box, so large labels no longer overflow.
 - **Group label contrast** reaches 4.5:1 on mid-tone canvases too.
