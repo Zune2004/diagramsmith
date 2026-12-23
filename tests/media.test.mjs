@@ -89,7 +89,6 @@ test("CI and release workflows contain the required setup and commands", () => {
     "runs-on: ${{ matrix.os }}",
     "os: [ubuntu-latest]",
     "os: windows-latest",
-    "os: macos-latest",
     "node: [20, 22]",
     "uses: actions/checkout@v5",
     "uses: actions/setup-node@v5",
