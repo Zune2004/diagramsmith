@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+- **Mermaid flowcharts import correctly in `interactive` and `excalidraw`:** `&`, `-->`, `;` and `%%` inside a label stay text; `classDef`, `class`, `click` and `linkStyle` lines no longer show up as boxes; trailing `;`, `:::class`, `A --yes--> B`, `--> |yes|`, longer arrows, `--x`/`--o` ends, `~~~`, `[[ ]]`, `((( )))` and `>flag]` shapes, multi-word subgraph titles and YAML front matter are read as Mermaid reads them. `direction` inside a subgraph no longer turns the whole diagram.
+- **Mermaid state diagrams:** `Idle : Waiting for input` sets the state's label, and notes are skipped.
+- **Re-rendering a `.excalidraw` file** to an image with the same base name works again (it stopped with "output file would overwrite input file").
+- **Per-node `fontSize`** now also sizes the box, so large labels no longer overflow.
+- **Group label contrast** reaches 4.5:1 on mid-tone canvases too.
+
 ## 0.4.5 (2026-12-23)
 
 - **Security:** a node `"drill": "file.json"` can no longer pull in a file from outside the folder of the root spec (`../x.json`, absolute or UNC paths, symlinks and junctions are all checked). The planner prints a warning and skips that drill. **Behaviour change:** keep drill files inside the spec's folder or a subfolder of it.

@@ -105,7 +105,8 @@ function hslToHex(h, s, l) {
 
 /**
  * Adjust a text colour for WCAG 4.5:1 contrast against a background.
- * Darkens on light backgrounds, lightens on dark backgrounds, keeping hue constant.
+ * Darkens or lightens (keeping hue constant) depending on which direction can
+ * reach higher contrast against the background.
  * Returns the input unchanged if it already meets the ratio.
  * @param {string} textHex - Text colour (#hex or named)
  * @param {string} bgHex - Background colour (#hex or named)
@@ -116,18 +117,18 @@ export function adjustTextColorForContrast(textHex, bgHex, targetRatio = 4.5) {
   const currentRatio = getContrastRatio(textHex, bgHex);
   if (currentRatio >= targetRatio) return textHex;
 
-  const isLightBg = getRelativeLuminance(bgHex) > 0.5;
+  const bgLum = getRelativeLuminance(bgHex);
+  const darken = (bgLum + 0.05) / 0.05 >= 1.05 / (bgLum + 0.05);
   const { h, s } = hexToHsl(textHex);
   let l = hexToHsl(textHex).l;
 
-  const step = isLightBg ? -0.02 : 0.02;
-  const limit = isLightBg ? 0 : 1;
+  const step = darken ? -0.02 : 0.02;
+  const limit = darken ? 0 : 1;
   let bestHex = textHex;
   let bestRatio = currentRatio;
 
   for (let i = 0; i < 50; i++) {
-    l += step;
-    if ((isLightBg && l <= limit) || (!isLightBg && l >= limit)) break;
+    l = darken ? Math.max(limit, l + step) : Math.min(limit, l + step);
     const candidate = hslToHex(h / 360, s, l);
     const ratio = getContrastRatio(candidate, bgHex);
     if (ratio >= targetRatio) {
@@ -137,6 +138,7 @@ export function adjustTextColorForContrast(textHex, bgHex, targetRatio = 4.5) {
       bestRatio = ratio;
       bestHex = candidate;
     }
+    if (l === limit) break;
   }
 
   return bestHex;

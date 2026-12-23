@@ -523,7 +523,7 @@ export function specToScene(spec, metaOut, style = resolveStyle(spec), warn = co
     edgesep: 30, marginx: 30, marginy: 30,
   });
   g.setDefaultEdgeLabel(() => ({}));
-  for (const n of nodes) g.setNode(nid(n.id), nodeSize(n, fontSize));
+  for (const n of nodes) g.setNode(nid(n.id), nodeSize(n, n.fontSize || fontSize));
   for (const gr of groups) {
     g.setNode(`__group_${gr.id}`, { paddingTop: 40 });
     for (const m of gr.nodes || []) if (ids.has(m)) g.setParent(nid(m), `__group_${gr.id}`);
@@ -812,7 +812,7 @@ export async function renderExcalidraw(input, opts = {}) {
   const ext = path.extname(out).toLowerCase();
   const editable = out.replace(/\.(svg|png)$/i, ".excalidraw");
   const outputsToCheck = [out];
-  if (ext !== ".json" && ext !== ".excalidraw") outputsToCheck.push(editable);
+  if (raw.type !== "excalidraw" && ext !== ".json" && ext !== ".excalidraw") outputsToCheck.push(editable);
   if (input) assertNoOverwrite(outputsToCheck, [input]);
   if (ext !== ".svg" && ext !== ".png" && ext !== ".json") {
     die(`unsupported output format ${ext || "(none)"} for excalidraw: expected .svg, .png, or .json`);

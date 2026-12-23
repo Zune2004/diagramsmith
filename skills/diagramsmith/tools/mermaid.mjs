@@ -3,8 +3,10 @@
 // into the diagram spec JSON format used by diagramsmith.
 
 const SHAPES = [
+  { open: "[[", close: "]]", shape: "rectangle" },
   { open: "[(", close: ")]", shape: "ellipse" },
   { open: "([", close: "])", shape: "ellipse" },
+  { open: "(((", close: ")))", shape: "ellipse" },
   { open: "((", close: "))", shape: "ellipse" },
   { open: "{{", close: "}}", shape: "diamond" },
   { open: "[/", close: "/]", shape: "rectangle" },
@@ -12,69 +14,261 @@ const SHAPES = [
   { open: "[", close: "]", shape: "rectangle" },
   { open: "(", close: ")", shape: "rectangle" },
   { open: "{", close: "}", shape: "diamond" },
+  { open: ">", close: "]", shape: "rectangle" },
 ];
 
 function cleanLabel(raw) {
   if (!raw) return "";
   let s = raw.trim();
-  if ((s.startsWith('"') && s.endsWith('"')) || (s.startsWith("'") && s.endsWith("'"))) {
+  if (s.length >= 2 && s.startsWith('"') && s.endsWith('"')) {
     s = s.slice(1, -1);
   }
   return s.replace(/<br\s*\/?>/gi, "\n").trim();
 }
 
+// Single quote/bracket/pipe-aware scanner used by comment stripping, statement splitting,
+// link scanning, ampersand splitting, and :::class stripping.
+function scanOutside(str, fn) {
+  let inQuote = false;
+  let inPipe = false;
+  const stack = [];
+  for (let i = 0; i < str.length; i++) {
+    const ch = str[i];
+    if (inQuote) {
+      if (ch === '"') inQuote = false;
+      continue;
+    }
+    if (ch === '"') {
+      inQuote = true;
+      continue;
+    }
+    if (inPipe) {
+      if (ch === "|") inPipe = false;
+      continue;
+    }
+    if (stack.length > 0) {
+      if (ch === "[" || ch === "(" || ch === "{") {
+        stack.push(ch === "[" ? "]" : ch === "(" ? ")" : "}");
+      } else if (ch === "]" || ch === ")" || ch === "}") {
+        const idx = stack.lastIndexOf(ch);
+        if (idx !== -1) stack.length = idx;
+      }
+      continue;
+    }
+    if (ch === "|") {
+      inPipe = true;
+      continue;
+    }
+    if (ch === "[" || ch === "(" || ch === "{") {
+      stack.push(ch === "[" ? "]" : ch === "(" ? ")" : "}");
+      continue;
+    }
+    if (ch === ">" && i > 0 && /[A-Za-z0-9_]/.test(str[i - 1])) {
+      stack.push("]");
+      continue;
+    }
+    const next = fn(i);
+    if (next === -1) return;
+    if (typeof next === "number" && next > i) i = next - 1;
+  }
+}
+
+function stripComment(line) {
+  let end = line.length;
+  scanOutside(line, (i) => {
+    if (line[i] === "%" && line[i + 1] === "%") {
+      end = i;
+      return -1;
+    }
+  });
+  return line.slice(0, end).trim();
+}
+
+function splitStatements(line) {
+  const stmts = [];
+  let start = 0;
+  let end = line.length;
+  scanOutside(line, (i) => {
+    if (line[i] === "%" && line[i + 1] === "%") {
+      end = i;
+      return -1;
+    }
+    if (line[i] === ";") {
+      const part = line.slice(start, i).trim();
+      if (part) stmts.push(part);
+      start = i + 1;
+    }
+  });
+  const tail = line.slice(start, end).trim();
+  if (tail) stmts.push(tail);
+  return stmts;
+}
+
+function splitAmpersand(part) {
+  const out = [];
+  let start = 0;
+  scanOutside(part, (i) => {
+    if (part[i] === "&") {
+      const s = part.slice(start, i).trim();
+      if (s) out.push(s);
+      start = i + 1;
+    }
+  });
+  const tail = part.slice(start).trim();
+  if (tail) out.push(tail);
+  return out;
+}
+
+function stripNodeClasses(token) {
+  let out = "";
+  let pos = 0;
+  scanOutside(token, (i) => {
+    if (token.startsWith(":::", i)) {
+      out += token.slice(pos, i);
+      const m = token.slice(i + 3).match(/^[A-Za-z0-9_-]+/);
+      pos = i + 3 + (m ? m[0].length : 0);
+      return pos;
+    }
+  });
+  return (out + token.slice(pos)).trim();
+}
+
 function parseNodeToken(token) {
-  const t = token.trim();
+  const t = stripNodeClasses(token.trim());
   if (!t) return null;
 
-  for (const { open, close, shape } of SHAPES) {
-    const oIdx = t.indexOf(open);
-    if (oIdx > 0 && t.endsWith(close)) {
-      const id = t.slice(0, oIdx).trim();
-      const rawLabel = t.slice(oIdx + open.length, t.length - close.length);
-      return { id, label: cleanLabel(rawLabel) || id, shape };
+  let openerIdx = -1;
+  if (!t.startsWith('"')) {
+    let inQ = false;
+    for (let i = 0; i < t.length; i++) {
+      const ch = t[i];
+      if (inQ) {
+        if (ch === '"') inQ = false;
+        continue;
+      }
+      if (ch === '"') { inQ = true; continue; }
+      if (ch === "[" || ch === "(" || ch === "{" || (ch === ">" && i > 0)) {
+        openerIdx = i;
+        break;
+      }
+    }
+  }
+
+  if (openerIdx > 0) {
+    const id = t.slice(0, openerIdx).trim();
+    const rest = t.slice(openerIdx);
+    for (const { open, close, shape } of SHAPES) {
+      if (rest.startsWith(open) && rest.endsWith(close) && rest.length >= open.length + close.length) {
+        const rawLabel = rest.slice(open.length, rest.length - close.length);
+        return { id, label: cleanLabel(rawLabel) || id, shape };
+      }
     }
   }
 
   // Plain identifier without shape brackets
-  const cleanId = t.replace(/^["']|["']$/g, "").trim();
-  return { id: cleanId, label: cleanId, shape: "rectangle" };
+  const cleanId = cleanLabel(t);
+  return cleanId ? { id: cleanId, label: cleanId, shape: "rectangle" } : null;
 }
 
-// Regex to split a line by arrows while capturing the arrow token
-const ARROW_PATTERN = /(-->\|[^|]+\||-\.->\|[^|]+\||==>\|[^|]+\||---\|[^|]+\||<-->\|[^|]+\||--\s+[^-\n>]+\s+-->|-\.\s+[^.\n>]+\s+\.->|==\s+[^=\n>]+\s+==>|-->|-\.->|==>|---|--|<-->|-\.-)/g;
+function matchLink(str, i) {
+  const ch = str[i];
+  if (ch !== "~" && ch !== "-" && ch !== "=" && ch !== "<" && ch !== "o" && ch !== "x") {
+    return null;
+  }
+  const prevIsId = i > 0 && /[A-Za-z0-9_-]/.test(str[i - 1]);
+  if ((ch === "o" || ch === "x") && prevIsId) {
+    return null;
+  }
 
-function parseEdgeToken(arrowStr) {
+  const sub = str.slice(i);
+
+  const inv = sub.match(/^~{3,}/);
+  if (inv) {
+    return { end: i + inv[0].length, invisible: true };
+  }
+
+  let m =
+    sub.match(/^(?:(<)|([ox]))?(?:-{2,}(>)|-{3,}|-{2,}([xo])(?=$|\s|\|))/) ||
+    sub.match(/^(<)?(?:={2,}(>)|={3,}|={2,}([xo])(?=$|\s|\|))/) ||
+    sub.match(/^(?:(<)|([ox]))?(?:-\.+-(>)|-\.+-|-\.+-([xo])(?=$|\s|\|))/);
+
   let style = "solid";
-  let arrow = "end";
   let label = "";
+  let leftHead = "";
+  let rightTail = "";
+  let end = 0;
 
-  const s = arrowStr.trim();
-  if (s.includes("-.-") || s.includes("-.->") || s.includes("-.")) {
-    style = "dashed";
-  }
+  if (m) {
+    if (m[0].includes("-.")) style = "dashed";
+    if (m.length === 5) {
+      leftHead = m[1] || m[2] || "";
+      rightTail = m[3] || m[4] || "";
+    } else {
+      leftHead = m[1] || "";
+      rightTail = m[2] || m[3] || "";
+    }
+    end = i + m[0].length;
 
-  if (s.startsWith("<-->") || s.startsWith("<--")) {
-    arrow = "both";
-  } else if (s.endsWith("---") || s === "--" || s === "-.-") {
-    arrow = "none";
+    const pipeStartMatch = str.slice(end).match(/^\s*\|/);
+    if (pipeStartMatch) {
+      const pipeOpen = end + pipeStartMatch[0].length - 1;
+      let inQ = false;
+      let pipeClose = -1;
+      for (let p = pipeOpen + 1; p < str.length; p++) {
+        const c = str[p];
+        if (inQ) {
+          if (c === '"') inQ = false;
+        } else if (c === '"') {
+          inQ = true;
+        } else if (c === "|") {
+          pipeClose = p;
+          break;
+        }
+      }
+      if (pipeClose !== -1) {
+        label = cleanLabel(str.slice(pipeOpen + 1, pipeClose));
+        end = pipeClose + 1;
+      }
+    }
   } else {
-    arrow = "end";
-  }
-
-  // Check for pipe label: -->|label|
-  const pipeMatch = s.match(/\|([^|]+)\|/);
-  if (pipeMatch) {
-    label = cleanLabel(pipeMatch[1]);
-  } else {
-    // Check for inline labels: -- label --> or -. label .-> or == label ==>
-    const inlineMatch = s.match(/(?:--|-\.|\=\=)\s+([^-\.=\n>]+?)\s+(?:-->|\.->|==>)/);
-    if (inlineMatch) {
-      label = cleanLabel(inlineMatch[1]);
+    let inline = sub.match(/^(?:(<)|([ox]))?--(?![->])(.+?)(?:-{2,}(>)|-{3,}|-{2,}([xo])(?=$|\s|\|))/);
+    if (inline) {
+      leftHead = inline[1] || inline[2] || "";
+      label = cleanLabel(inline[3]);
+      rightTail = inline[4] || inline[5] || "";
+      end = i + inline[0].length;
+    } else if ((inline = sub.match(/^(?:(<)|([ox]))?-\.+(?![.\->])(.+?)(?:\.+-(>)|\.+-|\.+-([xo])(?=$|\s|\|))/))) {
+      style = "dashed";
+      leftHead = inline[1] || inline[2] || "";
+      label = cleanLabel(inline[3]);
+      rightTail = inline[4] || inline[5] || "";
+      end = i + inline[0].length;
+    } else if ((inline = sub.match(/^(<)?={2,}(?![=>])(.+?)(?:={2,}(>)|={3,}|={2,}([xo])(?=$|\s|\|))/))) {
+      leftHead = inline[1] || "";
+      label = cleanLabel(inline[2]);
+      rightTail = inline[3] || inline[4] || "";
+      end = i + inline[0].length;
+    } else {
+      return null;
     }
   }
 
-  return { style, arrow, label };
+  const hasStart = Boolean(leftHead);
+  const hasEnd = Boolean(rightTail);
+  const arrow = hasStart && hasEnd ? "both" : hasStart || hasEnd ? "end" : "none";
+  return { end, style, arrow, label, invisible: false };
+}
+
+function findLinks(stmt) {
+  const links = [];
+  scanOutside(stmt, (i) => {
+    const link = matchLink(stmt, i);
+    if (link) {
+      links.push({ start: i, ...link });
+      return link.end;
+    }
+  });
+  return links;
 }
 
 export function parseMermaid(src) {
@@ -83,21 +277,35 @@ export function parseMermaid(src) {
   }
 
   const rawLines = src.replace(/\r\n/g, "\n").replace(/\r/g, "\n").split("\n");
-  const lines = [];
 
-  // Filter out comments and empty lines
-  for (let ln of rawLines) {
-    const commentIdx = ln.indexOf("%%");
-    if (commentIdx !== -1) ln = ln.slice(0, commentIdx);
-    ln = ln.trim();
-    if (ln) lines.push(ln);
+  // Skip leading blank lines and optional YAML front matter (--- ... ---)
+  let startIdx = 0;
+  while (startIdx < rawLines.length && !rawLines[startIdx].trim()) startIdx++;
+  if (startIdx < rawLines.length && rawLines[startIdx].trim() === "---") {
+    let endIdx = startIdx + 1;
+    while (endIdx < rawLines.length && rawLines[endIdx].trim() !== "---") endIdx++;
+    if (endIdx < rawLines.length) startIdx = endIdx + 1;
   }
 
-  if (!lines.length) {
+  const bodyLines = rawLines.slice(startIdx);
+
+  // Find the first non-empty line (stripping %% comments outside protected text)
+  let headerLineIdx = -1;
+  let firstStmts = [];
+  for (let i = 0; i < bodyLines.length; i++) {
+    const stmts = splitStatements(bodyLines[i]);
+    if (stmts.length > 0) {
+      headerLineIdx = i;
+      firstStmts = stmts;
+      break;
+    }
+  }
+
+  if (headerLineIdx === -1) {
     throw new Error("Empty Mermaid diagram source");
   }
 
-  const firstLine = lines[0];
+  const firstLine = firstStmts[0];
   const headerMatch = firstLine.match(/^([a-zA-Z0-9_-]+)(?:\s+(.*))?$/);
   if (!headerMatch) {
     throw new Error(`Unable to determine Mermaid diagram type from "${firstLine}"`);
@@ -107,11 +315,20 @@ export function parseMermaid(src) {
   const headerRest = (headerMatch[2] || "").trim().toUpperCase();
 
   if (type === "statediagram" || type === "statediagram-v2") {
-    return parseStateDiagram(lines);
+    const stateLines = [];
+    for (let i = headerLineIdx + 1; i < bodyLines.length; i++) {
+      const cleaned = stripComment(bodyLines[i]);
+      if (cleaned) stateLines.push(cleaned);
+    }
+    return parseStateDiagram(stateLines);
   }
 
   if (type === "flowchart" || type === "graph") {
-    return parseFlowchart(lines, headerRest || "TB");
+    const statements = [...firstStmts.slice(1)];
+    for (let i = headerLineIdx + 1; i < bodyLines.length; i++) {
+      statements.push(...splitStatements(bodyLines[i]));
+    }
+    return parseFlowchart(statements, headerRest || "TB");
   }
 
   throw new Error(
@@ -119,32 +336,55 @@ export function parseMermaid(src) {
   );
 }
 
-function parseFlowchart(lines, defaultDir) {
+function parseFlowchart(statements, defaultDir) {
   let direction = defaultDir === "LR" || defaultDir === "RL" || defaultDir === "BT" ? defaultDir : "TB";
   const nodesMap = new Map();
   const edges = [];
   const groups = [];
   const groupStack = [];
 
-  for (let i = 1; i < lines.length; i++) {
-    const line = lines[i];
+  const registerNode = (nodeObj) => {
+    if (!nodeObj) return;
+    if (!nodesMap.has(nodeObj.id)) {
+      nodesMap.set(nodeObj.id, nodeObj);
+    } else if (nodeObj.label !== nodeObj.id) {
+      nodesMap.get(nodeObj.id).label = nodeObj.label;
+      nodesMap.get(nodeObj.id).shape = nodeObj.shape;
+    }
+    if (groupStack.length > 0) {
+      const currentGrp = groupStack[groupStack.length - 1];
+      if (!currentGrp.nodes.includes(nodeObj.id)) currentGrp.nodes.push(nodeObj.id);
+    }
+  };
 
-    if (/^direction\s+(LR|RL|TB|TD|BT)$/i.test(line)) {
-      const d = line.match(/^direction\s+(LR|RL|TB|TD|BT)$/i)[1].toUpperCase();
-      direction = d === "TD" ? "TB" : d;
+  for (const stmt of statements) {
+    if (/^direction\s+(LR|RL|TB|TD|BT)$/i.test(stmt)) {
+      if (groupStack.length === 0) {
+        const d = stmt.match(/^direction\s+(LR|RL|TB|TD|BT)$/i)[1].toUpperCase();
+        direction = d === "TD" ? "TB" : d;
+      }
       continue;
     }
 
     // Subgraph start
-    const subMatch = line.match(/^subgraph\s+([A-Za-z0-9_-]+)(?:\s*\[(.*?)\])?/i) || line.match(/^subgraph\s+"(.*)"/i);
-    if (subMatch) {
+    const subLine = stmt.match(/^subgraph\s+(.+)$/i);
+    if (subLine) {
+      const rest = subLine[1].trim();
       let gId, gLabel;
-      if (line.match(/^subgraph\s+"(.*)"/i)) {
-        gLabel = line.match(/^subgraph\s+"(.*)"/i)[1];
+      const quoted = rest.match(/^"(.*)"$/);
+      const idBracket = rest.match(/^([A-Za-z0-9_-]+)\s*\[(.*)\]$/);
+      if (quoted) {
+        gLabel = quoted[1];
         gId = `grp_${groups.length + 1}`;
+      } else if (idBracket) {
+        gId = idBracket[1];
+        gLabel = cleanLabel(idBracket[2]) || gId;
+      } else if (/^[A-Za-z0-9_-]+$/.test(rest)) {
+        gId = rest;
+        gLabel = rest;
       } else {
-        gId = subMatch[1];
-        gLabel = cleanLabel(subMatch[2]) || gId;
+        gLabel = rest;
+        gId = `grp_${groups.length + 1}`;
       }
       const grp = { id: gId, label: gLabel, nodes: [], color: "gray" };
       groups.push(grp);
@@ -153,15 +393,20 @@ function parseFlowchart(lines, defaultDir) {
     }
 
     // Subgraph end
-    if (/^end$/i.test(line)) {
+    if (/^end$/i.test(stmt)) {
       if (groupStack.length > 0) {
         groupStack.pop();
       }
       continue;
     }
 
+    // Directives to skip
+    if (/^(?:classDef|class|click|linkStyle)\s+/i.test(stmt) || /^(?:accTitle|accDescr)\s*:/i.test(stmt)) {
+      continue;
+    }
+
     // Node styling directives
-    const styleMatch = line.match(/^style\s+([A-Za-z0-9_-]+)\s+(.+)$/i);
+    const styleMatch = stmt.match(/^style\s+([A-Za-z0-9_-]+)\s+(.+)$/i);
     if (styleMatch) {
       const id = styleMatch[1];
       const props = styleMatch[2];
@@ -172,86 +417,41 @@ function parseFlowchart(lines, defaultDir) {
       continue;
     }
 
-    // Edge / node line
-    const arrowMatches = [];
-    let m;
-    ARROW_PATTERN.lastIndex = 0;
-    while ((m = ARROW_PATTERN.exec(line)) !== null) {
-      arrowMatches.push({
-        arrow: m[0],
-        start: m.index,
-        end: m.index + m[0].length
-      });
-    }
+    const links = findLinks(stmt);
 
-    if (arrowMatches.length === 0) {
-      // Standalone node definition: e.g. user([User])
-      const nodeObj = parseNodeToken(line);
-      if (nodeObj) {
-        if (!nodesMap.has(nodeObj.id)) {
-          nodesMap.set(nodeObj.id, nodeObj);
-        } else if (nodeObj.label !== nodeObj.id) {
-          nodesMap.get(nodeObj.id).label = nodeObj.label;
-          nodesMap.get(nodeObj.id).shape = nodeObj.shape;
-        }
-        if (groupStack.length > 0) {
-          const currentGrp = groupStack[groupStack.length - 1];
-          if (!currentGrp.nodes.includes(nodeObj.id)) currentGrp.nodes.push(nodeObj.id);
-        }
+    if (links.length === 0) {
+      // Standalone node definition(s): e.g. user([User]) or A & B
+      for (const tok of splitAmpersand(stmt)) {
+        registerNode(parseNodeToken(tok));
       }
       continue;
     }
 
-    // Line with one or more arrows: e.g. A --> B --> C
+    // Statement with one or more links: e.g. A --> B --> C
     const segmentTokens = [];
     let lastPos = 0;
-    for (let j = 0; j < arrowMatches.length; j++) {
-      const am = arrowMatches[j];
-      const nodePart = line.slice(lastPos, am.start).trim();
-      segmentTokens.push(nodePart);
-      lastPos = am.end;
+    for (const lk of links) {
+      segmentTokens.push(stmt.slice(lastPos, lk.start).trim());
+      lastPos = lk.end;
     }
-    segmentTokens.push(line.slice(lastPos).trim());
+    segmentTokens.push(stmt.slice(lastPos).trim());
 
-    // Expand chained edges
-    for (let j = 0; j < arrowMatches.length; j++) {
-      const leftPart = segmentTokens[j];
-      const rightPart = segmentTokens[j + 1];
-      const edgeMeta = parseEdgeToken(arrowMatches[j].arrow);
+    for (let j = 0; j < links.length; j++) {
+      const lk = links[j];
+      const leftNodes = splitAmpersand(segmentTokens[j]).map(parseNodeToken).filter(Boolean);
+      const rightNodes = splitAmpersand(segmentTokens[j + 1]).map(parseNodeToken).filter(Boolean);
 
-      const leftNodes = leftPart.split(/\s+&\s+/).map(parseNodeToken).filter(Boolean);
-      const rightNodes = rightPart.split(/\s+&\s+/).map(parseNodeToken).filter(Boolean);
+      for (const ln of leftNodes) registerNode(ln);
+      for (const rn of rightNodes) registerNode(rn);
 
-      for (const ln of leftNodes) {
-        if (!nodesMap.has(ln.id)) nodesMap.set(ln.id, ln);
-        else if (ln.label !== ln.id) {
-          nodesMap.get(ln.id).label = ln.label;
-          nodesMap.get(ln.id).shape = ln.shape;
-        }
-        if (groupStack.length > 0) {
-          const currentGrp = groupStack[groupStack.length - 1];
-          if (!currentGrp.nodes.includes(ln.id)) currentGrp.nodes.push(ln.id);
-        }
-      }
-
-      for (const rn of rightNodes) {
-        if (!nodesMap.has(rn.id)) nodesMap.set(rn.id, rn);
-        else if (rn.label !== rn.id) {
-          nodesMap.get(rn.id).label = rn.label;
-          nodesMap.get(rn.id).shape = rn.shape;
-        }
-        if (groupStack.length > 0) {
-          const currentGrp = groupStack[groupStack.length - 1];
-          if (!currentGrp.nodes.includes(rn.id)) currentGrp.nodes.push(rn.id);
-        }
-      }
+      if (lk.invisible) continue;
 
       for (const ln of leftNodes) {
         for (const rn of rightNodes) {
           const edge = { from: ln.id, to: rn.id };
-          if (edgeMeta.label) edge.label = edgeMeta.label;
-          if (edgeMeta.style !== "solid") edge.style = edgeMeta.style;
-          if (edgeMeta.arrow !== "end") edge.arrow = edgeMeta.arrow;
+          if (lk.label) edge.label = lk.label;
+          if (lk.style !== "solid") edge.style = lk.style;
+          if (lk.arrow !== "end") edge.arrow = lk.arrow;
           edges.push(edge);
         }
       }
@@ -275,9 +475,18 @@ function parseStateDiagram(lines) {
   const edges = [];
   let startCount = 0;
   let endCount = 0;
+  let inNote = false;
 
-  for (let i = 1; i < lines.length; i++) {
-    const line = lines[i];
+  for (const line of lines) {
+    if (inNote) {
+      if (/^end\s+note$/i.test(line)) inNote = false;
+      continue;
+    }
+
+    if (/^note\b/i.test(line)) {
+      if (!line.includes(":")) inNote = true;
+      continue;
+    }
 
     if (/^direction\s+(LR|RL|TB|TD|BT)$/i.test(line)) {
       const d = line.match(/^direction\s+(LR|RL|TB|TD|BT)$/i)[1].toUpperCase();
@@ -322,6 +531,19 @@ function parseStateDiagram(lines) {
       const edge = { from, to };
       if (label) edge.label = label;
       edges.push(edge);
+      continue;
+    }
+
+    // State description: Id : description
+    const descMatch = line.match(/^([A-Za-z0-9_-]+)\s*:\s*(.*)$/);
+    if (descMatch) {
+      const id = descMatch[1];
+      const desc = cleanLabel(descMatch[2]);
+      if (nodesMap.has(id)) {
+        nodesMap.get(id).label = desc || id;
+      } else {
+        nodesMap.set(id, { id, label: desc || id, shape: "rectangle" });
+      }
     }
   }
 
