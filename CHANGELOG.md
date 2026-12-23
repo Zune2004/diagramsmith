@@ -1,8 +1,12 @@
 # Changelog
 
-## Unreleased
+## 0.4.5 (2026-12-23)
 
-- Interactive diagrams now warn and skip drill files outside the root spec's folder, including paths through symlinks and junctions.
+- **Security:** a node `"drill": "file.json"` can no longer pull in a file from outside the folder of the root spec (`../x.json`, absolute or UNC paths, symlinks and junctions are all checked). The planner prints a warning and skips that drill. **Behaviour change:** keep drill files inside the spec's folder or a subfolder of it.
+- **Contrast:** group label text is raised to at least 4.5:1 against the canvas without changing fills or strokes.
+- **Explorer accessibility:** the contents button reports `aria-expanded`/`aria-controls`, and the drill badge keeps a 24px hit area.
+- **Examples:** new Kubernetes deploy, ETL pipeline and incident-response examples and a `docs/gallery/` page.
+- **CI:** tests run on Ubuntu (Node 20 and 22) and Windows (Node 22).
 
 ## 0.4.4 (2026-12-22)
 
