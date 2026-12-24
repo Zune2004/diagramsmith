@@ -277,6 +277,8 @@ MIT. See [LICENSE](LICENSE) and [THIRD_PARTY.md](THIRD_PARTY.md).
 
 ## Development
 
+Want to help? See [CONTRIBUTING.md](CONTRIBUTING.md).
+
 Install the renderer dependencies once:
 
 ```bash
