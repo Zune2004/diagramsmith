@@ -201,3 +201,21 @@ test("two subgraphs with one title stay two frames", () => {
   assert.deepEqual(d.groups.map((g) => [g.label, g.nodes]), [["Same title", ["a"]], ["Same title", ["b"]]]);
   assert.equal(new Set(d.groups.map((g) => g.id)).size, 2);
 });
+
+test("import keeps names that look like keywords, short dotted links and unquoted labels over several lines", () => {
+  const d = parseMermaid(`flowchart TD
+    Style --> Panel
+    Class --> End
+    a .-> b
+    v1.2 --> b
+    Init[Init
+      - Configure camera
+      - Run dependents] --> Done(
+      ready
+    )
+    open[never closed
+    c --> d`);
+  assert.deepEqual(d.edges.map((e) => `${e.from}>${e.to}${e.style ? ":" + e.style : ""}`), ["Style>Panel", "Class>End", "a>b:dashed", "v1.2>b", "Init>Done", "c>d"]);
+  assert.match(d.nodes.find((n) => n.id === "Init").label, /^Init\s+- Configure camera\s+- Run dependents$/);
+  assert.equal(d.nodes.find((n) => n.id === "Done").label, "ready");
+});

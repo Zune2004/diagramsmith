@@ -110,6 +110,7 @@ function scanOutside(str, fn, onLine) {
   const stack = [];
   for (let i = 0; i < str.length; i++) {
     const ch = str[i];
+    if (onLine && ch === "\n" && !inQuote && stack.length && closesBelow(str, i, stack[0])) continue;
     if (onLine && ch === "\n" && (!inQuote || !quoteSpansLines)) {
       onLine(i);
       inQuote = inPipe = false;
@@ -168,6 +169,19 @@ function scanOutside(str, fn, onLine) {
     if (next === -1) return;
     if (typeof next === "number" && next > i) i = next - 1;
   }
+}
+
+// An open bracket goes on below its line when it closes within a few lines, before anything that looks like a link.
+function closesBelow(str, from, close) {
+  for (let n = 0, at = from + 1; n < 12 && at < str.length; n++) {
+    const end = (str.indexOf("\n", at) + 1 || str.length + 1) - 1;
+    const line = str.slice(at, end);
+    const c = line.indexOf(close);
+    if (/--|==|-\.|^\s*(?:subgraph|end)\b/.test(c === -1 ? line : line.slice(0, c))) return false;
+    if (c !== -1) return true;
+    at = end + 1;
+  }
+  return false;
 }
 
 function stripComment(line) {
@@ -293,10 +307,11 @@ function parseNodeToken(token) {
 
 function matchLink(str, i) {
   const ch = str[i];
-  if (ch !== "~" && ch !== "-" && ch !== "=" && ch !== "<" && ch !== "o" && ch !== "x") {
+  if (ch !== "~" && ch !== "-" && ch !== "." && ch !== "=" && ch !== "<" && ch !== "o" && ch !== "x") {
     return null;
   }
   const prevIsId = i > 0 && /[A-Za-z0-9_-]/.test(str[i - 1]);
+  if (ch === "." && !/\s/.test(str[i - 1] ?? "")) return null;
   if ((ch === "o" || ch === "x") && prevIsId) {
     return null;
   }
@@ -311,7 +326,7 @@ function matchLink(str, i) {
   let m =
     sub.match(/^(?:(<)|([ox]))?(?:-{2,}(>)|-{2,}([xo])|-{3,})/) ||
     sub.match(/^([<ox])?(?:={2,}(>)|={2,}([xo])|={3,})/) ||
-    sub.match(/^(?:(<)|([ox]))?(?:-\.+-(>)|-\.+-([xo])|-\.+-)/);
+    sub.match(/^(?:(<)|([ox]))?(?:-?\.+-(>)|-?\.+-([xo])|-?\.+-)/);
 
   let style = "solid";
   let label = "";
@@ -320,7 +335,7 @@ function matchLink(str, i) {
   let end = 0;
 
   if (m) {
-    if (m[0].includes("-.")) style = "dashed";
+    if (m[0].includes(".")) style = "dashed";
     if (m.length === 5) {
       leftHead = m[1] || m[2] || "";
       rightTail = m[3] || m[4] || "";
@@ -499,7 +514,7 @@ function parseFlowchart(statements, defaultDir) {
     }
 
     // Subgraph start
-    const subLine = stmt.match(/^subgraph\s+([\s\S]+)$/i);
+    const subLine = stmt.match(/^subgraph\s+([\s\S]+)$/);
     if (subLine) {
       const rest = subLine[1].trim();
       const idBracket = rest.match(/^([^\s"\[\]]+)\s*\[([\s\S]*)\]$/);
@@ -514,7 +529,7 @@ function parseFlowchart(statements, defaultDir) {
     }
 
     // Subgraph end
-    if (/^end$/i.test(stmt)) {
+    if (stmt === "end") {
       if (groupStack.length > 0) {
         groupStack.pop();
       }
@@ -522,12 +537,12 @@ function parseFlowchart(statements, defaultDir) {
     }
 
     // Class definitions and class assignments
-    const classDefMatch = stmt.match(/^classDef\s+([A-Za-z0-9_-]+(?:\s*,\s*[A-Za-z0-9_-]+)*)\s+(.+)$/i);
+    const classDefMatch = stmt.match(/^classDef\s+([A-Za-z0-9_-]+(?:\s*,\s*[A-Za-z0-9_-]+)*)\s+(.+)$/);
     if (classDefMatch) {
       for (const name of classDefMatch[1].split(/\s*,\s*/)) classDefs.set(name, parseStyleProps(classDefMatch[2]));
       continue;
     }
-    const classMatch = stmt.match(/^class\s+(.+?)\s+([A-Za-z0-9_-]+)\s*$/i);
+    const classMatch = stmt.match(/^class\s+(.+?)\s+([A-Za-z0-9_-]+)\s*$/);
     if (classMatch) {
       for (const id of classMatch[1].split(/[\s,]+/).map((x) => x.trim()).filter(Boolean)) {
         addNodeClass(id, classMatch[2]);
@@ -536,17 +551,17 @@ function parseFlowchart(statements, defaultDir) {
     }
 
     // Directives to skip
-    if (/^(?:classDef|class|click|linkStyle)\s+/i.test(stmt) || /^(?:accTitle|accDescr)\s*:/i.test(stmt)) {
+    if (/^(?:classDef|class|click|linkStyle)\s+/.test(stmt) || /^(?:accTitle|accDescr)\s*:/i.test(stmt)) {
       continue;
     }
 
     // Node styling directives (applied after parsing, so line order does not matter)
-    const styleMatch = stmt.match(/^style\s+([A-Za-z0-9_-]+(?:\s*,\s*[A-Za-z0-9_-]+)*)\s+(.+)$/i);
+    const styleMatch = stmt.match(/^style\s+([A-Za-z0-9_-]+(?:\s*,\s*[A-Za-z0-9_-]+)*)\s+(.+)$/);
     if (styleMatch) {
       for (const id of styleMatch[1].split(/\s*,\s*/)) mergeNodeStyle(id, parseStyleProps(styleMatch[2]));
       continue;
     }
-    if (/^style\s+/i.test(stmt)) continue;
+    if (/^style\s+/.test(stmt)) continue;
 
     const links = findLinks(stmt);
 
