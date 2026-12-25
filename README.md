@@ -157,12 +157,21 @@ If you want to pre-install packages or check your browser beforehand, run `npx -
 
 ## No agent
 
-Terminal or `npx`:
+Save this as `flow.mmd`:
+
+```mermaid
+flowchart LR
+  A[Order] --> B{Paid?}
+  B -->|yes| C[Ship]
+  B -->|no| D[Remind]
+```
+
+Then draw it in a terminal, in three ways (Chrome or Edge must be installed):
 
 ```bash
-npx diagramsmith mermaid     flow.mmd         -o flow.svg
-npx diagramsmith excalidraw  spec.json        -o diagram.png
-npx diagramsmith interactive spec.json        -o explorer.html --styles all
+npx diagramsmith mermaid     flow.mmd -o flow.svg
+npx diagramsmith excalidraw  flow.mmd -o hand-drawn.png
+npx diagramsmith interactive flow.mmd -o explorer.html --styles all
 npx diagramsmith presets     -o style-gallery.html
 npx diagramsmith style       list
 npx diagramsmith style       set blueprint
