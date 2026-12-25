@@ -100,6 +100,7 @@ Don't hand-write raw `.excalidraw` JSON. Write a small **spec.json**: the tool a
 - `direction`: `LR` for pipelines/flows, `TB` for hierarchies/decision trees, plus `RL` and `BT`.
 - node `shape`: `rectangle` (default), `ellipse` (actors, endpoints, data stores), `diamond` (decisions), `text` (free label).
 - `color`: `blue green red yellow orange violet teal pink gray black` or a `#hex`. Use color to encode meaning (one color per layer or role), not decoration.
+- Edge `from` and `to` name layout nodes. Optional `fromGroup` and `toGroup` name zone frames for those endpoints, using member nodes for layout.
 - edge `style`: `solid|dashed|dotted`. `arrow`: `end|both|none`. Edges can also take an optional `color`.
 - node optional: `width`, `height`, `fontSize`, `fill` (`solid|hachure|cross-hatch`), `x`/`y` to override the auto position.
 - Zones can be nested by listing the inner zone's nodes in the outer one too (in interactive mode, only the outermost folds).

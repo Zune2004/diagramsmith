@@ -10,6 +10,8 @@ const SHAPES = [
   { open: "((", close: "))", shape: "ellipse" },
   { open: "{{", close: "}}", shape: "diamond" },
   { open: "[/", close: "/]", shape: "rectangle" },
+  { open: "[/", close: "\\]", shape: "rectangle" },
+  { open: "[\\", close: "/]", shape: "rectangle" },
   { open: "[\\", close: "\\]", shape: "rectangle" },
   { open: "[", close: "]", shape: "rectangle" },
   { open: "(", close: ")", shape: "rectangle" },
@@ -96,18 +98,45 @@ function cleanLabel(raw) {
 
 // Single quote/bracket/pipe-aware scanner used by comment stripping, statement splitting,
 // link scanning, ampersand splitting, and :::class stripping.
-function scanOutside(str, fn) {
+function scanOutside(str, fn, onLine) {
   let inQuote = false;
   let inPipe = false;
+  let quoteSpansLines = false;
+  let nextQuote = -1;
+  let lineEnd = -1;
+  const shapeTail = /[ \t]*[\])},]/y;
+  const pipeTail = /[ \t]*\|/y;
+  const plainTail = /[ \t]*(?:\n|;|--|\.{1,}-|==|$)/y;
   const stack = [];
   for (let i = 0; i < str.length; i++) {
     const ch = str[i];
+    if (onLine && ch === "\n" && (!inQuote || !quoteSpansLines)) {
+      onLine(i);
+      inQuote = inPipe = false;
+      stack.length = 0;
+      continue;
+    }
     if (inQuote) {
       if (ch === '"') inQuote = false;
       continue;
     }
     if (ch === '"') {
       inQuote = true;
+      if (onLine) {
+        // Cache both lookaheads so an unmatched quote never rescans the remaining input.
+        if (nextQuote !== Infinity && nextQuote <= i) {
+          const end = str.indexOf('"', i + 1);
+          nextQuote = end === -1 ? Infinity : end;
+        }
+        if (lineEnd <= i) {
+          const end = str.indexOf("\n", i + 1);
+          lineEnd = end === -1 ? str.length : end;
+        }
+        const tail = stack.length ? shapeTail : inPipe ? pipeTail : plainTail;
+        tail.lastIndex = nextQuote + 1;
+        // Only a quote followed by the label's closing syntax can continue the line.
+        quoteSpansLines = nextQuote > lineEnd && tail.test(str);
+      }
       continue;
     }
     if (inPipe) {
@@ -152,23 +181,24 @@ function stripComment(line) {
   return line.slice(0, end).trim();
 }
 
-function splitStatements(line) {
+function splitStatements(line, multiline = false) {
   const stmts = [];
   let start = 0;
-  let end = line.length;
+  const finish = (end) => {
+    const part = line.slice(start, end).trim();
+    if (part) stmts.push(part);
+    start = end + 1;
+  };
   scanOutside(line, (i) => {
     if (line[i] === "%" && line[i + 1] === "%") {
-      end = i;
-      return -1;
+      finish(i);
+      const newline = multiline ? line.indexOf("\n", i + 2) : -1;
+      start = newline === -1 ? line.length : newline;
+      return newline === -1 ? -1 : newline;
     }
-    if (line[i] === ";") {
-      const part = line.slice(start, i).trim();
-      if (part) stmts.push(part);
-      start = i + 1;
-    }
-  });
-  const tail = line.slice(start, end).trim();
-  if (tail) stmts.push(tail);
+    if (line[i] === ";") finish(i);
+  }, multiline ? finish : undefined);
+  finish(line.length);
   return stmts;
 }
 
@@ -202,10 +232,31 @@ function stripNodeClasses(token, classes) {
   return (out + token.slice(pos)).trim();
 }
 
+const ROUND_NODE_SHAPES = new Set([
+  "cyl", "cylinder", "db", "database", "disk", "h-cyl", "horizontal-cylinder", "lin-cyl", "lined-cylinder",
+  "circle", "circ", "dbl-circ", "double-circle", "fr-circ", "framed-circle",
+  "f-circ", "filled-circle", "sm-circ", "small-circle",
+  "stadium", "terminal",
+]);
+const DECISION_NODE_SHAPES = new Set(["diam", "diamond", "hex", "hexagon", "decision"]);
+
 function parseNodeToken(token) {
   const classes = [];
   const t = stripNodeClasses(token.trim(), classes);
   if (!t) return null;
+
+  const modern = t.match(/^(.+?)@\s*\{([\s\S]*)\}$/);
+  if (modern) {
+    const id = cleanLabel(modern[1]);
+    const props = new Map(Array.from(
+      modern[2].matchAll(/(?:^|,)\s*([\w-]+)\s*:\s*("[^"]*"|[^",]*)/g),
+      ([, key, value]) => [key, cleanLabel(value)],
+    ));
+    if (!id || (!props.has("shape") && !props.has("label"))) return null;
+    const kind = props.get("shape")?.toLowerCase();
+    const shape = ROUND_NODE_SHAPES.has(kind) ? "ellipse" : DECISION_NODE_SHAPES.has(kind) ? "diamond" : "rectangle";
+    return { id, label: props.get("label") ?? id, shape, classes, defined: true };
+  }
 
   let openerIdx = -1;
   if (!t.startsWith('"')) {
@@ -230,7 +281,7 @@ function parseNodeToken(token) {
     for (const { open, close, shape } of SHAPES) {
       if (rest.startsWith(open) && rest.endsWith(close) && rest.length >= open.length + close.length) {
         const rawLabel = rest.slice(open.length, rest.length - close.length);
-        return { id, label: cleanLabel(rawLabel) || id, shape, classes };
+        return { id, label: cleanLabel(rawLabel), shape, classes, defined: true };
       }
     }
   }
@@ -258,9 +309,9 @@ function matchLink(str, i) {
   }
 
   let m =
-    sub.match(/^(?:(<)|([ox]))?(?:-{2,}(>)|-{3,}|-{2,}([xo])(?=$|\s|\|))/) ||
-    sub.match(/^(<)?(?:={2,}(>)|={3,}|={2,}([xo])(?=$|\s|\|))/) ||
-    sub.match(/^(?:(<)|([ox]))?(?:-\.+-(>)|-\.+-|-\.+-([xo])(?=$|\s|\|))/);
+    sub.match(/^(?:(<)|([ox]))?(?:-{2,}(>)|-{2,}([xo])|-{3,})/) ||
+    sub.match(/^([<ox])?(?:={2,}(>)|={2,}([xo])|={3,})/) ||
+    sub.match(/^(?:(<)|([ox]))?(?:-\.+-(>)|-\.+-([xo])|-\.+-)/);
 
   let style = "solid";
   let label = "";
@@ -301,19 +352,19 @@ function matchLink(str, i) {
       }
     }
   } else {
-    let inline = sub.match(/^(?:(<)|([ox]))?--(?![->])((?:"[^"]*"|[^"])+?)(?:-{2,}(>)|-{3,}|-{2,}([xo])(?=$|\s|\|))/);
+    let inline = sub.match(/^(?:(<)|([ox]))?--(?![->])((?:"[^"]*"|[^"])+?)(?:-{2,}(>)|-{2,}([xo])|-{3,})/);
     if (inline) {
       leftHead = inline[1] || inline[2] || "";
       label = cleanLabel(inline[3]);
       rightTail = inline[4] || inline[5] || "";
       end = i + inline[0].length;
-    } else if ((inline = sub.match(/^(?:(<)|([ox]))?-\.+(?![.\->])((?:"[^"]*"|[^"])+?)(?:\.+-(>)|\.+-|\.+-([xo])(?=$|\s|\|))/))) {
+    } else if ((inline = sub.match(/^(?:(<)|([ox]))?-\.+(?![.\->])((?:"[^"]*"|[^"])+?)(?:\.+-(>)|\.+-([xo])|\.+-)/))) {
       style = "dashed";
       leftHead = inline[1] || inline[2] || "";
       label = cleanLabel(inline[3]);
       rightTail = inline[4] || inline[5] || "";
       end = i + inline[0].length;
-    } else if ((inline = sub.match(/^(<)?={2,}(?![=>])((?:"[^"]*"|[^"])+?)(?:={2,}(>)|={3,}|={2,}([xo])(?=$|\s|\|))/))) {
+    } else if ((inline = sub.match(/^([<ox])?={2,}(?![=>])((?:"[^"]*"|[^"])+?)(?:={2,}(>)|={2,}([xo])|={3,})/))) {
       leftHead = inline[1] || "";
       label = cleanLabel(inline[2]);
       rightTail = inline[3] || inline[4] || "";
@@ -394,10 +445,7 @@ export function parseMermaid(src) {
   }
 
   if (type === "flowchart" || type === "graph") {
-    const statements = [...firstStmts.slice(1)];
-    for (let i = headerLineIdx + 1; i < bodyLines.length; i++) {
-      statements.push(...splitStatements(bodyLines[i]));
-    }
+    const statements = splitStatements(bodyLines.slice(headerLineIdx).join("\n"), true).slice(1);
     return parseFlowchart(statements, headerRest || "TB");
   }
 
@@ -412,6 +460,7 @@ function parseFlowchart(statements, defaultDir) {
   const edges = [];
   const groups = [];
   const groupStack = [];
+  const linkedIds = new Set();
   const classDefs = new Map();
   const nodeClasses = new Map();
   const nodeStyles = new Map();
@@ -427,11 +476,11 @@ function parseFlowchart(statements, defaultDir) {
 
   const registerNode = (nodeObj) => {
     if (!nodeObj) return;
-    const { classes = [], ...clean } = nodeObj;
+    const { classes = [], defined, ...clean } = nodeObj;
     for (const cls of classes) addNodeClass(clean.id, cls);
     if (!nodesMap.has(clean.id)) {
       nodesMap.set(clean.id, clean);
-    } else if (clean.label !== clean.id) {
+    } else if (defined) {
       nodesMap.get(clean.id).label = clean.label;
       nodesMap.get(clean.id).shape = clean.shape;
     }
@@ -450,25 +499,14 @@ function parseFlowchart(statements, defaultDir) {
     }
 
     // Subgraph start
-    const subLine = stmt.match(/^subgraph\s+(.+)$/i);
+    const subLine = stmt.match(/^subgraph\s+([\s\S]+)$/i);
     if (subLine) {
       const rest = subLine[1].trim();
-      let gId, gLabel;
-      const quoted = rest.match(/^"(.*)"$/);
-      const idBracket = rest.match(/^([A-Za-z0-9_-]+)\s*\[(.*)\]$/);
-      if (quoted) {
-        gLabel = quoted[1];
-        gId = `grp_${groups.length + 1}`;
-      } else if (idBracket) {
-        gId = idBracket[1];
-        gLabel = cleanLabel(idBracket[2]) || gId;
-      } else if (/^[A-Za-z0-9_-]+$/.test(rest)) {
-        gId = rest;
-        gLabel = rest;
-      } else {
-        gLabel = rest;
-        gId = `grp_${groups.length + 1}`;
-      }
+      const idBracket = rest.match(/^([^\s"\[\]]+)\s*\[([\s\S]*)\]$/);
+      const name = idBracket ? idBracket[1] : cleanLabel(rest);
+      // Like Mermaid: a title with blanks is no id, and a second frame of the same name stays its own frame.
+      const gId = /\s/.test(name) || groups.some((g) => g.id === name) ? `grp_${groups.length + 1}` : name;
+      const gLabel = (idBracket && cleanLabel(idBracket[2])) || name;
       const grp = { id: gId, label: gLabel, nodes: [], color: "gray" };
       groups.push(grp);
       groupStack.push(grp);
@@ -508,6 +546,7 @@ function parseFlowchart(statements, defaultDir) {
       for (const id of styleMatch[1].split(/\s*,\s*/)) mergeNodeStyle(id, parseStyleProps(styleMatch[2]));
       continue;
     }
+    if (/^style\s+/i.test(stmt)) continue;
 
     const links = findLinks(stmt);
 
@@ -523,7 +562,8 @@ function parseFlowchart(statements, defaultDir) {
     const segmentTokens = [];
     let lastPos = 0;
     for (const lk of links) {
-      segmentTokens.push(stmt.slice(lastPos, lk.start).trim());
+      const segment = stmt.slice(lastPos, lk.start);
+      segmentTokens.push(segment.replace(/(?<=\s|[\])}])[\p{L}\p{N}_-]+@$/u, "").trim());
       lastPos = lk.end;
     }
     segmentTokens.push(stmt.slice(lastPos).trim());
@@ -533,8 +573,10 @@ function parseFlowchart(statements, defaultDir) {
       const leftNodes = splitAmpersand(segmentTokens[j]).map((tok) => parseNodeToken(tok)).filter(Boolean);
       const rightNodes = splitAmpersand(segmentTokens[j + 1]).map((tok) => parseNodeToken(tok)).filter(Boolean);
 
-      for (const ln of leftNodes) registerNode(ln);
-      for (const rn of rightNodes) registerNode(rn);
+      for (const n of [...leftNodes, ...rightNodes]) {
+        registerNode(n);
+        linkedIds.add(n.id);
+      }
 
       if (lk.invisible) continue;
 
@@ -547,6 +589,30 @@ function parseFlowchart(statements, defaultDir) {
           edges.push(edge);
         }
       }
+    }
+  }
+
+  // Resolve compound endpoints after all declarations, including forward references.
+  const byGroup = new Map(groups.map((g) => [g.id, g]));
+  for (const group of groups) group.nodes = group.nodes.filter((id) => !byGroup.has(id));
+  for (const group of groups) {
+    if (!group.nodes.length && linkedIds.has(group.id)) {
+      nodesMap.set(group.id, { id: group.id, label: group.label, shape: "rectangle" });
+    } else {
+      nodesMap.delete(group.id);
+    }
+  }
+  for (const edge of edges) {
+    const { from, to } = edge;
+    const start = byGroup.get(from)?.nodes;
+    const end = byGroup.get(to)?.nodes;
+    if (start?.length) {
+      edge.fromGroup = from;
+      edge.from = start.at(-1) === to && start.length > 1 ? start.at(-2) : start.at(-1);
+    }
+    if (end?.length) {
+      edge.toGroup = to;
+      edge.to = end[0] === from && end.length > 1 ? end[1] : end[0];
     }
   }
 

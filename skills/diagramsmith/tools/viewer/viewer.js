@@ -111,6 +111,18 @@ function showTip([a, b, c], e) {
 }
 function hideTip() { tip.classList.remove("show"); }
 
+function edgeEnd(c, e, side) {
+  const group = c.groups.get(e[side + "Group"]);
+  if (group) return { k: "group", id: group.id, label: oneLine(group.label) || group.id };
+  const id = e[side], node = c.nodes.get(id);
+  const label = node?.isGroup ? c.foldedLabels.get(node.gid) : node?.label;
+  return { k: "node", id, label: oneLine(label ?? "") || id };
+}
+
+function edgeTitle(c, e) {
+  return `${edgeEnd(c, e, "from").label} → ${edgeEnd(c, e, "to").label}`;
+}
+
 function tipFor(V, t) {
   const c = V.cur();
   if (t.k === "node") {
@@ -120,7 +132,7 @@ function tipFor(V, t) {
   }
   if (t.k === "edge") {
     const e = c.data.edges[+t.id];
-    return [`${oneLine(c.nodes.get(e.from).label)} → ${oneLine(c.nodes.get(e.to).label)}`, e.label ? oneLine(e.label) : firstLine(e.detail), ""];
+    return [edgeTitle(c, e), e.label ? oneLine(e.label) : firstLine(e.detail), ""];
   }
   const g = c.groups.get(t.id);
   return [oneLine(g.label), firstLine(g.detail), `${g.nodes.length} components${g.collapsible ? " · double-click to collapse" : ""}`];
@@ -164,6 +176,7 @@ function createView(host, docId, o, styleId = curStyleId) {
       key: k, data, svg, world, W: vb[2], H: vb[3], gs: [...world.children].filter((x) => x.localName === "g"),
       entries: new Map(), list: [], out: new Map(), inn: new Map(),
       nodes: new Map(data.nodes.map((n) => [n.id, n])), groups: new Map(data.groups.map((g) => [g.id, g])),
+      foldedLabels: new Map(doc.cgroups.map((g) => [g.id, g.label])),
     };
     c.aligned = c.gs.length === data.meta.length;
     data.edges.forEach((e, i) => { push(c.out, e.from, i); push(c.inn, e.to, i); });
@@ -193,7 +206,7 @@ function createView(host, docId, o, styleId = curStyleId) {
       const pos = translate(g);
       if (m.k === "node" && !m.lbl) {
         const n = c.nodes.get(m.id);
-        g.setAttribute("tabindex", "0"); g.setAttribute("role", "button"); g.setAttribute("aria-label", oneLine(n.label));
+        g.setAttribute("tabindex", "0"); g.setAttribute("role", "button"); g.setAttribute("aria-label", oneLine(n.label) || n.id);
         if (n.drill) {                                                    // a deck of cards behind the box says "there is more inside"
           [[14, "s2"], [7, "s1"]].forEach(([off, cls]) => {
             const back = g.cloneNode(true);
@@ -211,6 +224,8 @@ function createView(host, docId, o, styleId = curStyleId) {
         badges.push({ kind: "collapse", id: m.id, en, x: pos[0] + m.w - 18, y: pos[1] + 18, title: "Collapse this zone" });
       }
       if (m.k === "edge" && !m.lbl) {
+        const edge = c.data.edges[+m.id];
+        g.setAttribute("aria-label", edgeTitle(c, edge) + (edge.label ? `: ${oneLine(edge.label)}` : ""));
         let best = null, bl = -1;                                         // the longest path is the shaft; the rest are arrowhead strokes
         for (const p of g.querySelectorAll("path")) {
           let len = 0;
@@ -706,10 +721,14 @@ function createView(host, docId, o, styleId = curStyleId) {
 function renderDetail(box, V, t, where) {
   box.replaceChildren();
   const c = V.cur(), data = c.data;
-  const nm = (id) => oneLine(c.nodes.get(id)?.label ?? id);
+  const nm = (id) => oneLine(c.nodes.get(id)?.label ?? "") || id;
   const go = (k, id) => V.alive && V.select({ k, id: String(id) }, { center: true });
   const row = (label, sub, k, id) => h("button", { class: "row", type: "button", onclick: () => go(k, id) }, h("span", {}, label), sub ? h("small", {}, sub) : null);
   const rows = (...r) => h("div", { class: "rows" }, r);
+  const edgeRow = (e, side, sub) => {
+    const end = edgeEnd(c, e, side);
+    return row(end.label, sub, end.k, end.id);
+  };
   const acts = h("div", { class: "acts" });
   const btn = (act, label, fn, primary) => h("button", { type: "button", "data-act": act, class: primary ? "primary" : "", onclick: (ev) => fn(ev.currentTarget) }, label);
   const ask = (txt) => btn("ask", "Copy question for an AI", (b) => copyText(txt, b), true);
@@ -729,12 +748,12 @@ function renderDetail(box, V, t, where) {
     if (n.detail || n.tooltip) box.append(h("div", { html: md(n.detail || n.tooltip) }));
     if (n.isGroup) {
       const base = V.doc.variants[V.sid() + "|" + V.doc.base].nodes;
-      const members = (V.doc.cgroups.find((g) => g.id === n.gid)?.nodes || []).map((id) => base.find((x) => x.id === id)?.label ?? id);
+      const members = (V.doc.cgroups.find((g) => g.id === n.gid)?.nodes || []).map((id) => oneLine(base.find((x) => x.id === id)?.label ?? "") || id);
       box.append(h("h3", {}, "Contains"), h("ul", {}, members.map((m) => h("li", {}, oneLine(m)))));
     }
-    if (ins.length) box.append(h("h3", {}, "Receives from"), rows(...ins.map((i) => row(nm(data.edges[i].from), oneLine(data.edges[i].label), "node", data.edges[i].from))));
-    if (outs.length) box.append(h("h3", {}, "Sends to"), rows(...outs.map((i) => row(nm(data.edges[i].to), oneLine(data.edges[i].label), "node", data.edges[i].to))));
-    const lines = (list, key) => list.map((i) => `${nm(data.edges[i][key])}${data.edges[i].label ? ` (${oneLine(data.edges[i].label)})` : ""}`).join(", ") || "nothing";
+    if (ins.length) box.append(h("h3", {}, "Receives from"), rows(...ins.map((i) => edgeRow(data.edges[i], "from", oneLine(data.edges[i].label)))));
+    if (outs.length) box.append(h("h3", {}, "Sends to"), rows(...outs.map((i) => edgeRow(data.edges[i], "to", oneLine(data.edges[i].label)))));
+    const lines = (list, key) => list.map((i) => `${edgeEnd(c, data.edges[i], key).label}${data.edges[i].label ? ` (${oneLine(data.edges[i].label)})` : ""}`).join(", ") || "nothing";
     if (n.drill) {
       acts.append(btn("drill", where === "panel" ? "Open nested diagram" : "Open in stage", () => V.o.onDrill?.(V, n.id, V.o.isMain ? "here" : "stage"), true));
       acts.append(btn("pop", "Pop out", () => V.o.onDrill?.(V, n.id, "pop")));
@@ -746,11 +765,11 @@ function renderDetail(box, V, t, where) {
   } else if (t.k === "edge") {
     const e = data.edges[+t.id];
     if (!e) { box.append(h("p", { class: "muted" }, "This item is not visible any more.")); return; }
-    box.append(h("h2", {}, `${nm(e.from)} → ${nm(e.to)}`));
+    box.append(h("h2", {}, edgeTitle(c, e)));
     if (e.label) box.append(h("div", {}, h("span", { class: "pill" }, oneLine(e.label))));
     if (e.detail) box.append(h("div", { html: md(e.detail) }));
-    box.append(h("h3", {}, "Endpoints"), rows(row(nm(e.from), "from", "node", e.from), row(nm(e.to), "to", "node", e.to)));
-    acts.append(ask(`In my "${D.docs[V.docId].title}" diagram, explain the connection from "${nm(e.from)}" to "${nm(e.to)}"${e.label ? ` (${oneLine(e.label)})` : ""}. What data or calls flow over it and what can go wrong?`));
+    box.append(h("h3", {}, "Endpoints"), rows(edgeRow(e, "from", "from"), edgeRow(e, "to", "to")));
+    acts.append(ask(`In my "${D.docs[V.docId].title}" diagram, explain the connection from "${edgeEnd(c, e, "from").label}" to "${edgeEnd(c, e, "to").label}"${e.label ? ` (${oneLine(e.label)})` : ""}. What data or calls flow over it and what can go wrong?`));
     pin();
   } else {
     const g = c.groups.get(t.id);

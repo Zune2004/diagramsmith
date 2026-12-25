@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- **Mermaid subgraph links:** arrows connect to zone frames, use zone titles in the explorer, and follow zones when they collapse.
+- **Mermaid flowchart labels and shapes:** quoted labels can span lines, modern node shapes and edge IDs import, and blank labels stay blank on the diagram. Circle and cross line ends (`--oB`, `--xB`, `o-.-o`) and trapezoids are read like Mermaid does.
 - **MCP `render_interactive`:** accepts `preset` in its input schema and passes it to the interactive renderer, opening in that preset and embedding it alongside any `styles`.
 - **Mermaid node styling:** `style` fill/stroke directives and `classDef`/`class`/`A:::class` (lists such as `style A,B` and `classDef default` included) now draw the requested fill and stroke regardless of line order, map named colours to real CSS colours, and keep box text readable on light and dark fills.
 - **Prototype-key colour names:** node colours such as `constructor`, `toString` and `__proto__` no longer crash and fall back to the default colour pair.

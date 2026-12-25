@@ -349,6 +349,22 @@ function clipToShape(el, [tx, ty], gap = 6) {
   return [cx + dx * t, cy + dy * t];
 }
 
+function insideFrame(frame, [x, y]) {
+  return x >= frame.x && x <= frame.x + frame.width && y >= frame.y && y <= frame.y + frame.height;
+}
+
+// Walk away from the member and trim at the first segment leaving its frame.
+function clipFromFrame(points, frame) {
+  if (!frame || !insideFrame(frame, points[0]) || insideFrame(frame, points.at(-1))) return null;
+  const i = points.findIndex((p) => !insideFrame(frame, p));
+  const [x, y] = points[i - 1];
+  const dx = points[i][0] - x, dy = points[i][1] - y;
+  const tx = dx ? ((dx > 0 ? frame.x + frame.width : frame.x) - x) / dx : Infinity;
+  const ty = dy ? ((dy > 0 ? frame.y + frame.height : frame.y) - y) / dy : Infinity;
+  const t = Math.min(tx, ty);
+  return [[x + dx * t, y + dy * t], ...points.slice(i)];
+}
+
 // dagre reserves room for a self-loop and places its label beside (TB/BT) or below (LR/RL) the node, but its points
 // fold back on themselves. Go out, through the label and back; the caller clips both ends (here: the centre) to the shape.
 function selfLoop(el, label, dy) {
@@ -552,7 +568,6 @@ function layoutIterative(g, nodes, edges, orderedGroups, direction = "TB", nid =
 // item it belongs to: {k:"node"|"edge"|"group"|"title"|"annot", id, lbl, txt}. The
 // interactive viewer relies on this matching the exported SVG's top-level <g> order.
 export function specToScene(spec, metaOut, style = resolveStyle(spec), warn = console.log) {
-  const dagre = require("@dagrejs/dagre");
   const tag = (el, m) => ((el._m = m), el);
   const colors = (name) => colorsOf(style, name);
   const fontKey = spec.font || style.font;
@@ -584,7 +599,13 @@ export function specToScene(spec, metaOut, style = resolveStyle(spec), warn = co
     if (ids.has(n.id)) die(`duplicate node id "${n.id}"`);
     ids.add(n.id);
   }
-  for (const e of edges) for (const k of ["from", "to"]) if (!ids.has(e[k])) die(`edge references unknown node "${e[k]}"`);
+  const groupIds = new Set(groups.map((g) => g.id));
+  for (const e of edges) {
+    for (const k of ["from", "to"]) if (!ids.has(e[k])) die(`edge references unknown node "${e[k]}"`);
+    for (const k of ["fromGroup", "toGroup"]) {
+      if (e[k] !== undefined && !groupIds.has(e[k])) die(`edge references unknown group "${e[k]}"`);
+    }
+  }
 
   const nid = (id) => `n:${id}`;
 
@@ -621,6 +642,7 @@ export function specToScene(spec, metaOut, style = resolveStyle(spec), warn = co
   const orderedGroups = [...activeGroups].sort((a, b) => a.depth - b.depth || a.idx - b.idx);
 
   // --- layout
+  const dagre = require("@dagrejs/dagre");
   const g = new dagre.graphlib.Graph({ compound: orderedGroups.length > 0, multigraph: true });
   g.setGraph({
     rankdir: spec.direction || "TB",
@@ -715,6 +737,7 @@ export function specToScene(spec, metaOut, style = resolveStyle(spec), warn = co
   }
 
   // --- groups first (drawn underneath, outer before inner)
+  const frames = new Map();
   for (const ag of orderedGroups) {
     const rectBox = groupBoxes.get(ag);
     if (!rectBox) continue;
@@ -727,6 +750,7 @@ export function specToScene(spec, metaOut, style = resolveStyle(spec), warn = co
       strokeColor: stroke, backgroundColor: rectBg, fillStyle: "solid",
       opacity: gst[1] + (style.mode === "dark" ? 25 : 0), strokeStyle: gst[0], strokeWidth: 1, roughness, roundness: round ? { type: 3 } : null,
     });
+    frames.set(gr.id, rect);
     elements.push(tag(rect, { k: "group", id: gr.id }));
     const labelColor = adjustTextColorForContrast(stroke, style.canvas);
     elements.push(tag(textEl(gr.label ?? gr.id, rect.x + 14, rect.y + 20, fontSize - 2, fontFamily, labelColor, null, "left"), { k: "group", id: gr.id, lbl: 1 }));
@@ -770,9 +794,12 @@ export function specToScene(spec, metaOut, style = resolveStyle(spec), warn = co
         }
       }
     }
-    const label = textEl(n.label ?? n.id, cx, cy, n.fontSize || fontSize, fontFamily, nodeTextInk, el.id);
-    el.boundElements = [{ type: "text", id: label.id }];
-    elements.push(tag(el, { k: "node", id: n.id }), tag(label, { k: "node", id: n.id, lbl: 1 }));
+    elements.push(tag(el, { k: "node", id: n.id }));
+    if ((n.label ?? n.id) !== "") {
+      const label = textEl(n.label ?? n.id, cx, cy, n.fontSize || fontSize, fontFamily, nodeTextInk, el.id);
+      el.boundElements = [{ type: "text", id: label.id }];
+      elements.push(tag(label, { k: "node", id: n.id, lbl: 1 }));
+    }
     byId.set(n.id, el);
   }
 
@@ -834,8 +861,16 @@ export function specToScene(spec, metaOut, style = resolveStyle(spec), warn = co
     }
     pts[0] = clipToShape(src, pts[1]);
     pts[pts.length - 1] = clipToShape(dst, pts[pts.length - 2]);
-    if (touchesMoved && src !== dst && pts.length === 2) {
-      labelPos = { x: (pts[0][0] + pts[1][0]) / 2, y: (pts[0][1] + pts[1][1]) / 2 };
+    const fromFrame = frames.get(e.fromGroup), toFrame = frames.get(e.toGroup);
+    const fromClipped = clipFromFrame(pts, fromFrame);
+    if (fromClipped) pts = fromClipped;
+    const toClipped = toFrame && clipFromFrame([...pts].reverse(), toFrame);
+    if (toClipped) pts = toClipped.reverse();
+    const labelPoint = [labelPos.x, labelPos.y];
+    if ((touchesMoved && src !== dst && pts.length === 2) ||
+        (fromClipped && insideFrame(fromFrame, labelPoint)) || (toClipped && insideFrame(toFrame, labelPoint))) {
+      const i = Math.floor(pts.length / 2);
+      labelPos = { x: (pts[i - 1][0] + pts[i][0]) / 2, y: (pts[i - 1][1] + pts[i][1]) / 2 };
     }
     const [x0, y0] = pts[0];
     const rel = pts.map(([x, y]) => [x - x0, y - y0]);
@@ -855,9 +890,10 @@ export function specToScene(spec, metaOut, style = resolveStyle(spec), warn = co
         elementId: el.id, mode: "orbit",
         fixedPoint: [Math.min(1, Math.max(0, (px - el.x) / el.width)), Math.min(1, Math.max(0, (py - el.y) / el.height))],
       };
-    arrow.startBinding = bind(src, pts[0]);
-    arrow.endBinding = bind(dst, pts[pts.length - 1]);
-    for (const el of [src, dst]) if (el && el.type !== "text") (el.boundElements ||= []).push({ type: "arrow", id: arrow.id });
+    const start = fromClipped ? fromFrame : src, end = toClipped ? toFrame : dst;
+    arrow.startBinding = bind(start, pts[0]);
+    arrow.endBinding = bind(end, pts[pts.length - 1]);
+    for (const el of [start, end]) if (el.type !== "text") (el.boundElements ||= []).push({ type: "arrow", id: arrow.id });
     elements.push(tag(arrow, { k: "edge", id: i }));
     if (e.label) {
       const t = textEl(e.label, labelPos.x, labelPos.y, fontSize - 4, fontFamily, stroke, arrow.id);

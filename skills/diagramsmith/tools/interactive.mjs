@@ -200,6 +200,18 @@ function variantSpec(spec, cgroups, collapsedIds) {
     });
   }
 
+  const knownIds = new Set((spec.nodes || []).map((n) => n.id));
+  const removedGroups = new Set();
+  const groups = [];
+  for (const g of spec.groups || []) {
+    const remaining = (g.nodes || []).filter((m) => !aliasMap.has(m));
+    if (collapsedIds.has(g.id) || (aliasMap.size && !remaining.some((m) => knownIds.has(m)))) {
+      removedGroups.add(g.id);
+      continue;
+    }
+    groups.push(remaining.length === (g.nodes || []).length ? g : { ...g, nodes: remaining });
+  }
+
   const rawEdges = [];
   const merged = new Map();
   const mergedRecords = new Set();
@@ -212,10 +224,13 @@ function variantSpec(spec, cgroups, collapsedIds) {
     const from = aliasMap.get(e.from) || e.from;
     const to = aliasMap.get(e.to) || e.to;
     if (from === to) continue;
-    const k = JSON.stringify([from, to]);
+    const edge = { ...e, from, to };
+    if (removedGroups.has(edge.fromGroup)) delete edge.fromGroup;
+    if (removedGroups.has(edge.toGroup)) delete edge.toGroup;
+    const k = JSON.stringify([from, to, edge.fromGroup, edge.toGroup]);
     let m = merged.get(k);
     if (!m) {
-      m = { ...e, from, to, labels: e.label ? [e.label] : [], dashed: e.style === "dashed", n: 1 };
+      m = { ...edge, labels: e.label ? [e.label] : [], dashed: e.style === "dashed", n: 1 };
       merged.set(k, m);
       mergedRecords.add(m);
       rawEdges.push(m);
@@ -234,14 +249,6 @@ function variantSpec(spec, cgroups, collapsedIds) {
     };
   });
 
-  const knownIds = new Set((spec.nodes || []).map((n) => n.id));
-  const groups = [];
-  for (const g of spec.groups || []) {
-    if (collapsedIds.has(g.id)) continue;
-    const remaining = (g.nodes || []).filter((m) => !aliasMap.has(m));
-    if (aliasMap.size && !remaining.some((m) => knownIds.has(m))) continue;
-    groups.push(remaining.length === (g.nodes || []).length ? g : { ...g, nodes: remaining });
-  }
   const alias = Object.create(null);
   for (const [k, v] of aliasMap) {
     alias[k] = v;
@@ -283,7 +290,10 @@ export function buildInteractiveHtml({ plan, styles, colorOf, dark, carriers = [
               isGroup: !!n.isGroup, gid: n.gid || "", count: n.count || 0,
             };
           }),
-          edges: (v.spec.edges || []).map((e) => ({ from: e.from, to: e.to, label: str(e.label), detail: str(e.detail), style: e.style || "solid" })),
+          edges: (v.spec.edges || []).map((e) => ({
+            from: e.from, to: e.to, fromGroup: e.fromGroup, toGroup: e.toGroup,
+            label: str(e.label), detail: str(e.detail), style: e.style || "solid",
+          })),
           groups: (v.spec.groups || []).map((g) => ({ id: g.id, label: str(g.label ?? g.id), nodes: g.nodes || [], detail: str(g.detail), collapsible: doc.cgroups.some((c) => c.id === g.id) })),
         };
       }
@@ -339,9 +349,11 @@ function buildOutline(plan) {
   const byId = new Map(plan.docs.map((d) => [d.id, d]));
   const renderDoc = (doc) => {
     const spec = doc.spec || {};
-    const labelOf = (id) => {
-      const n = (spec.nodes || []).find((x) => x.id === id);
-      return oneLine(n ? n.label ?? n.id : id);
+    const nodes = new Map((spec.nodes || []).map((n) => [n.id, n]));
+    const groups = new Map((spec.groups || []).map((g) => [g.id, g]));
+    const labelOf = (id, group) => {
+      const item = groups.get(group) ?? nodes.get(id);
+      return oneLine(item?.label) || item?.id || id;
     };
     const out = [`<section>`, `<h2>${esc(doc.title)}</h2>`];
     if (spec.subtitle) out.push(`<p>${esc(oneLine(spec.subtitle))}</p>`);
@@ -349,7 +361,7 @@ function buildOutline(plan) {
     for (const n of spec.nodes || []) {
       const child = doc.drills[n.id];
       out.push(
-        `<li><strong>${esc(oneLine(n.label ?? n.id))}</strong>` +
+        `<li><strong>${esc(labelOf(n.id))}</strong>` +
           (n.detail ? `<span>${esc(str(n.detail))}</span>` : "") +
           (child && byId.has(child) ? renderDoc(byId.get(child)) : "") +
           "</li>"
@@ -359,7 +371,7 @@ function buildOutline(plan) {
     if ((spec.edges || []).length) {
       out.push("<ul>");
       for (const e of spec.edges) {
-        out.push(`<li>${esc(labelOf(e.from))} -&gt; ${esc(labelOf(e.to))}${e.label ? ": " + esc(oneLine(e.label)) : ""}</li>`);
+        out.push(`<li>${esc(labelOf(e.from, e.fromGroup))} -&gt; ${esc(labelOf(e.to, e.toGroup))}${e.label ? ": " + esc(oneLine(e.label)) : ""}</li>`);
       }
       out.push("</ul>");
     }
