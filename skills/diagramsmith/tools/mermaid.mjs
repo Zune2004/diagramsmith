@@ -17,6 +17,74 @@ const SHAPES = [
   { open: ">", close: "]", shape: "rectangle" },
 ];
 
+const CSS_NAMED = {
+  aliceblue: "#f0f8ff", antiquewhite: "#faebd7", aqua: "#00ffff", aquamarine: "#7fffd4", azure: "#f0ffff",
+  beige: "#f5f5dc", bisque: "#ffe4c4", black: "#000000", blanchedalmond: "#ffebcd", blue: "#0000ff",
+  blueviolet: "#8a2be2", brown: "#a52a2a", burlywood: "#deb887", cadetblue: "#5f9ea0", chartreuse: "#7fff00",
+  chocolate: "#d2691e", coral: "#ff7f50", cornflowerblue: "#6495ed", cornsilk: "#fff8dc", crimson: "#dc143c",
+  cyan: "#00ffff", darkblue: "#00008b", darkcyan: "#008b8b", darkgoldenrod: "#b8860b", darkgray: "#a9a9a9",
+  darkgreen: "#006400", darkgrey: "#a9a9a9", darkkhaki: "#bdb76b", darkmagenta: "#8b008b",
+  darkolivegreen: "#556b2f", darkorange: "#ff8c00", darkorchid: "#9932cc", darkred: "#8b0000",
+  darksalmon: "#e9967a", darkseagreen: "#8fbc8f", darkslateblue: "#483d8b", darkslategray: "#2f4f4f",
+  darkslategrey: "#2f4f4f", darkturquoise: "#00ced1", darkviolet: "#9400d3", deeppink: "#ff1493",
+  deepskyblue: "#00bfff", dimgray: "#696969", dimgrey: "#696969", dodgerblue: "#1e90ff",
+  firebrick: "#b22222", floralwhite: "#fffaf0", forestgreen: "#228b22", fuchsia: "#ff00ff",
+  gainsboro: "#dcdcdc", ghostwhite: "#f8f8ff", gold: "#ffd700", goldenrod: "#daa520", gray: "#808080",
+  green: "#008000", greenyellow: "#adff2f", grey: "#808080", honeydew: "#f0fff0", hotpink: "#ff69b4",
+  indianred: "#cd5c5c", indigo: "#4b0082", ivory: "#fffff0", khaki: "#f0e68c", lavender: "#e6e6fa",
+  lavenderblush: "#fff0f5", lawngreen: "#7cfc00", lemonchiffon: "#fffacd", lightblue: "#add8e6",
+  lightcoral: "#f08080", lightcyan: "#e0ffff", lightgoldenrodyellow: "#fafad2", lightgray: "#d3d3d3",
+  lightgreen: "#90ee90", lightgrey: "#d3d3d3", lightpink: "#ffb6c1", lightsalmon: "#ffa07a",
+  lightseagreen: "#20b2aa", lightskyblue: "#87cefa", lightslategray: "#778899", lightslategrey: "#778899",
+  lightsteelblue: "#b0c4de", lightyellow: "#ffffe0", lime: "#00ff00", limegreen: "#32cd32", linen: "#faf0e6",
+  magenta: "#ff00ff", maroon: "#800000", mediumaquamarine: "#66cdaa", mediumblue: "#0000cd",
+  mediumorchid: "#ba55d3", mediumpurple: "#9370db", mediumseagreen: "#3cb371", mediumslateblue: "#7b68ee",
+  mediumspringgreen: "#00fa9a", mediumturquoise: "#48d1cc", mediumvioletred: "#c71585", midnightblue: "#191970",
+  mintcream: "#f5fffa", mistyrose: "#ffe4e1", moccasin: "#ffe4b5", navajowhite: "#ffdead", navy: "#000080",
+  oldlace: "#fdf5e6", olive: "#808000", olivedrab: "#6b8e23", orange: "#ffa500", orangered: "#ff4500",
+  orchid: "#da70d6", palegoldenrod: "#eee8aa", palegreen: "#98fb98", paleturquoise: "#afeeee",
+  palevioletred: "#db7093", papayawhip: "#ffefd5", peachpuff: "#ffdab9", peru: "#cd853f", pink: "#ffc0cb",
+  plum: "#dda0dd", powderblue: "#b0e0e6", purple: "#800080", rebeccapurple: "#663399", red: "#ff0000",
+  rosybrown: "#bc8f8f", royalblue: "#4169e1", saddlebrown: "#8b4513", salmon: "#fa8072", sandybrown: "#f4a460",
+  seagreen: "#2e8b57", seashell: "#fff5ee", sienna: "#a0522d", silver: "#c0c0c0", skyblue: "#87ceeb",
+  slateblue: "#6a5acd", slategray: "#708090", slategrey: "#708090", snow: "#fffafa", springgreen: "#00ff7f",
+  steelblue: "#4682b4", tan: "#d2b48c", teal: "#008080", thistle: "#d8bfd8", tomato: "#ff6347",
+  turquoise: "#40e0d0", violet: "#ee82ee", wheat: "#f5deb3", white: "#ffffff", whitesmoke: "#f5f5f5",
+  yellow: "#ffff00", yellowgreen: "#9acd32",
+};
+
+function normalizeCssColor(raw) {
+  let value = String(raw).trim().replace(/\s*!important\s*$/i, "");
+  if (!value) return null;
+  if (/^#[0-9a-f]{3,8}$/i.test(value)) {
+    let h = value.slice(1);
+    if (h.length === 4) h = h.slice(0, 3);
+    else if (h.length === 8) h = h.slice(0, 6);
+    return "#" + h;
+  }
+  const lower = value.toLowerCase();
+  if (lower === "transparent") return "transparent";
+  if (Object.hasOwn(CSS_NAMED, lower)) return CSS_NAMED[lower];
+  const rgb = value.match(/^rgba?\(\s*([\d.]+)\s*,\s*([\d.]+)\s*,\s*([\d.]+)(?:\s*,\s*[\d.]+\s*)?\)$/i);
+  if (rgb) {
+    return "#" + rgb.slice(1, 4).map((c) => Math.max(0, Math.min(255, Math.round(Number(c)))).toString(16).padStart(2, "0")).join("");
+  }
+  return null;
+}
+
+function parseStyleProps(raw) {
+  const out = {};
+  for (const part of String(raw).split(/,(?![^(]*\))/)) {
+    const m = part.trim().match(/^([a-zA-Z-]+)\s*:\s*(.+)$/);
+    if (!m) continue;
+    const key = m[1].toLowerCase();
+    if (key !== "fill" && key !== "stroke") continue;
+    const color = normalizeCssColor(m[2]);
+    if (color) out[key === "fill" ? "fillColor" : "strokeColor"] = color;
+  }
+  return out;
+}
+
 function cleanLabel(raw) {
   if (!raw) return "";
   let s = raw.trim();
@@ -119,13 +187,14 @@ function splitAmpersand(part) {
   return out;
 }
 
-function stripNodeClasses(token) {
+function stripNodeClasses(token, classes) {
   let out = "";
   let pos = 0;
   scanOutside(token, (i) => {
     if (token.startsWith(":::", i)) {
       out += token.slice(pos, i);
       const m = token.slice(i + 3).match(/^[A-Za-z0-9_-]+/);
+      if (m && classes) classes.push(m[0]);
       pos = i + 3 + (m ? m[0].length : 0);
       return pos;
     }
@@ -134,7 +203,8 @@ function stripNodeClasses(token) {
 }
 
 function parseNodeToken(token) {
-  const t = stripNodeClasses(token.trim());
+  const classes = [];
+  const t = stripNodeClasses(token.trim(), classes);
   if (!t) return null;
 
   let openerIdx = -1;
@@ -160,14 +230,14 @@ function parseNodeToken(token) {
     for (const { open, close, shape } of SHAPES) {
       if (rest.startsWith(open) && rest.endsWith(close) && rest.length >= open.length + close.length) {
         const rawLabel = rest.slice(open.length, rest.length - close.length);
-        return { id, label: cleanLabel(rawLabel) || id, shape };
+        return { id, label: cleanLabel(rawLabel) || id, shape, classes };
       }
     }
   }
 
   // Plain identifier without shape brackets
   const cleanId = cleanLabel(t);
-  return cleanId ? { id: cleanId, label: cleanId, shape: "rectangle" } : null;
+  return cleanId ? { id: cleanId, label: cleanId, shape: "rectangle", classes } : null;
 }
 
 function matchLink(str, i) {
@@ -342,17 +412,31 @@ function parseFlowchart(statements, defaultDir) {
   const edges = [];
   const groups = [];
   const groupStack = [];
+  const classDefs = new Map();
+  const nodeClasses = new Map();
+  const nodeStyles = new Map();
+
+  const addNodeClass = (id, cls) => {
+    if (!nodeClasses.has(id)) nodeClasses.set(id, []);
+    nodeClasses.get(id).push(cls);
+  };
+  const mergeNodeStyle = (id, props) => {
+    if (!props || !Object.keys(props).length) return;
+    nodeStyles.set(id, { ...(nodeStyles.get(id) || {}), ...props });
+  };
 
   const registerNode = (nodeObj) => {
     if (!nodeObj) return;
-    if (!nodesMap.has(nodeObj.id)) {
-      nodesMap.set(nodeObj.id, nodeObj);
-    } else if (nodeObj.label !== nodeObj.id) {
-      nodesMap.get(nodeObj.id).label = nodeObj.label;
-      nodesMap.get(nodeObj.id).shape = nodeObj.shape;
+    const { classes = [], ...clean } = nodeObj;
+    for (const cls of classes) addNodeClass(clean.id, cls);
+    if (!nodesMap.has(clean.id)) {
+      nodesMap.set(clean.id, clean);
+    } else if (clean.label !== clean.id) {
+      nodesMap.get(clean.id).label = clean.label;
+      nodesMap.get(clean.id).shape = clean.shape;
     }
     for (const grp of groupStack) {
-      if (!grp.nodes.includes(nodeObj.id)) grp.nodes.push(nodeObj.id);
+      if (!grp.nodes.includes(clean.id)) grp.nodes.push(clean.id);
     }
   };
 
@@ -399,20 +483,29 @@ function parseFlowchart(statements, defaultDir) {
       continue;
     }
 
+    // Class definitions and class assignments
+    const classDefMatch = stmt.match(/^classDef\s+([A-Za-z0-9_-]+(?:\s*,\s*[A-Za-z0-9_-]+)*)\s+(.+)$/i);
+    if (classDefMatch) {
+      for (const name of classDefMatch[1].split(/\s*,\s*/)) classDefs.set(name, parseStyleProps(classDefMatch[2]));
+      continue;
+    }
+    const classMatch = stmt.match(/^class\s+(.+?)\s+([A-Za-z0-9_-]+)\s*$/i);
+    if (classMatch) {
+      for (const id of classMatch[1].split(/[\s,]+/).map((x) => x.trim()).filter(Boolean)) {
+        addNodeClass(id, classMatch[2]);
+      }
+      continue;
+    }
+
     // Directives to skip
     if (/^(?:classDef|class|click|linkStyle)\s+/i.test(stmt) || /^(?:accTitle|accDescr)\s*:/i.test(stmt)) {
       continue;
     }
 
-    // Node styling directives
-    const styleMatch = stmt.match(/^style\s+([A-Za-z0-9_-]+)\s+(.+)$/i);
+    // Node styling directives (applied after parsing, so line order does not matter)
+    const styleMatch = stmt.match(/^style\s+([A-Za-z0-9_-]+(?:\s*,\s*[A-Za-z0-9_-]+)*)\s+(.+)$/i);
     if (styleMatch) {
-      const id = styleMatch[1];
-      const props = styleMatch[2];
-      const fillMatch = props.match(/fill:\s*(#[0-9a-fA-F]{3,8}|[a-zA-Z]+)/);
-      if (fillMatch && nodesMap.has(id)) {
-        nodesMap.get(id).color = fillMatch[1];
-      }
+      for (const id of styleMatch[1].split(/\s*,\s*/)) mergeNodeStyle(id, parseStyleProps(styleMatch[2]));
       continue;
     }
 
@@ -437,8 +530,8 @@ function parseFlowchart(statements, defaultDir) {
 
     for (let j = 0; j < links.length; j++) {
       const lk = links[j];
-      const leftNodes = splitAmpersand(segmentTokens[j]).map(parseNodeToken).filter(Boolean);
-      const rightNodes = splitAmpersand(segmentTokens[j + 1]).map(parseNodeToken).filter(Boolean);
+      const leftNodes = splitAmpersand(segmentTokens[j]).map((tok) => parseNodeToken(tok)).filter(Boolean);
+      const rightNodes = splitAmpersand(segmentTokens[j + 1]).map((tok) => parseNodeToken(tok)).filter(Boolean);
 
       for (const ln of leftNodes) registerNode(ln);
       for (const rn of rightNodes) registerNode(rn);
@@ -455,6 +548,15 @@ function parseFlowchart(statements, defaultDir) {
         }
       }
     }
+  }
+
+  // Apply class styles first, then inline style directives, to nodes that exist.
+  for (const [id, node] of nodesMap) {
+    const merged = { ...classDefs.get("default") };
+    for (const cls of nodeClasses.get(id) || []) Object.assign(merged, classDefs.get(cls) || {});
+    Object.assign(merged, nodeStyles.get(id) || {});
+    if (merged.fillColor) node.fillColor = merged.fillColor;
+    if (merged.strokeColor) node.strokeColor = merged.strokeColor;
   }
 
   // Filter empty groups

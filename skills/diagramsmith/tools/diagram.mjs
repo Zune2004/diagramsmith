@@ -280,7 +280,7 @@ const fracIndex = (i) => (i < 62 ? `a${B62[i]}` : `b${B62[Math.floor((i - 62) / 
 function colorsOf(style, name) {
   const p = style.palette;
   if (!name) return p.default;
-  if (p[name]) return p[name];
+  if (typeof name === "string" && Object.hasOwn(p, name) && Array.isArray(p[name])) return p[name];
   if (typeof name === "string" && name.startsWith("#")) return [name, "transparent"];
   return p.default;
 }
@@ -498,6 +498,17 @@ function layoutIterative(g, nodes, edges, orderedGroups, direction = "TB", nid =
   if (graphObj) {
     graphObj.width = totalWidth;
     graphObj.height = totalHeight;
+  }
+
+  const mirrorX = direction === "RL";
+  const mirrorY = direction === "BT";
+  if (mirrorX || mirrorY) {
+    for (const n of nodes) {
+      const p = g.node(nid(n.id));
+      if (!p) continue;
+      if (mirrorX) p.x = totalWidth - p.x;
+      if (mirrorY) p.y = totalHeight - p.y;
+    }
   }
 
   for (let i = orderedGroups.length - 1; i >= 0; i--) {
@@ -724,7 +735,9 @@ export function specToScene(spec, metaOut, style = resolveStyle(spec), warn = co
   // --- nodes
   for (const n of nodes) {
     const { cx, cy, p } = nodeLayout.get(n.id);
-    const [stroke, bg] = colors(n.color);
+    let [stroke, bg] = colors(n.color);
+    if (n.strokeColor) stroke = n.strokeColor;
+    if (n.fillColor) bg = n.fillColor;
     const shape = n.shape === "text" ? "text" : ["ellipse", "diamond"].includes(n.shape) ? n.shape : "rectangle";
     if (shape === "text") {
       const t = textEl(n.label ?? n.id, cx, cy, n.fontSize || fontSize, fontFamily, stroke);
@@ -732,7 +745,7 @@ export function specToScene(spec, metaOut, style = resolveStyle(spec), warn = co
       byId.set(n.id, t);
       continue;
     }
-    const fillKind = n.fill || style.fill;
+    const fillKind = n.fill || (n.fillColor ? "solid" : style.fill);
     const el = base(shape, {
       x: cx - p.width / 2, y: cy - p.height / 2, width: p.width, height: p.height,
       strokeColor: stroke, backgroundColor: fillKind === "none" ? "transparent" : bg, fillStyle: fillKind === "none" ? "solid" : fillKind,
@@ -740,16 +753,20 @@ export function specToScene(spec, metaOut, style = resolveStyle(spec), warn = co
       strokeStyle: n.style || "solid", roundness: shape === "rectangle" ? (round ? { type: 3 } : null) : { type: 2 },
     });
     let nodeTextInk = style.ink;
-    const isLightCanvas = getRelativeLuminance(style.canvas) > 0.5;
-    if (isLightCanvas) {
-      const minContrast = style.rules?.minContrast ?? spec.rules?.minContrast ?? 4.5;
-      const nodeFill = (fillKind === "none" || !bg || bg === "transparent") ? style.canvas : (n.fill && HEX_RE.test(n.fill) ? n.fill : bg);
-      if (HEX_RE.test(nodeFill) && HEX_RE.test(style.ink)) {
-        const ratio = getContrastRatio(style.ink, nodeFill);
-        if (ratio < minContrast) {
-          const presetInk = PRESETS[style.id]?.ink || style.ink;
-          nodeTextInk = presetInk;
-          warn(`warning: contrast ratio for node "${n.id}" (${ratio}:1) is below minContrast (${minContrast}:1); keeping preset text colour "${presetInk}"`);
+    const minContrast = style.rules?.minContrast ?? spec.rules?.minContrast ?? 4.5;
+    if (n.fillColor && fillKind !== "none" && HEX_RE.test(n.fillColor)) {
+      nodeTextInk = adjustTextColorForContrast(style.ink, n.fillColor, minContrast);
+    } else {
+      const isLightCanvas = getRelativeLuminance(style.canvas) > 0.5;
+      if (isLightCanvas) {
+        const nodeFill = (fillKind === "none" || !bg || bg === "transparent") ? style.canvas : (n.fill && HEX_RE.test(n.fill) ? n.fill : bg);
+        if (HEX_RE.test(nodeFill) && HEX_RE.test(style.ink)) {
+          const ratio = getContrastRatio(style.ink, nodeFill);
+          if (ratio < minContrast) {
+            const presetInk = PRESETS[style.id]?.ink || style.ink;
+            nodeTextInk = presetInk;
+            warn(`warning: contrast ratio for node "${n.id}" (${ratio}:1) is below minContrast (${minContrast}:1); keeping preset text colour "${presetInk}"`);
+          }
         }
       }
     }

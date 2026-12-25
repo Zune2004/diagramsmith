@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+- **MCP `render_interactive`:** accepts `preset` in its input schema and passes it to the interactive renderer, opening in that preset and embedding it alongside any `styles`.
+- **Mermaid node styling:** `style` fill/stroke directives and `classDef`/`class`/`A:::class` (lists such as `style A,B` and `classDef default` included) now draw the requested fill and stroke regardless of line order, map named colours to real CSS colours, and keep box text readable on light and dark fills.
+- **Prototype-key colour names:** node colours such as `constructor`, `toString` and `__proto__` no longer crash and fall back to the default colour pair.
+- **Fallback layout directions:** `BT` and `RL` diagrams drawn by the iterative fallback layout are mirrored to the requested direction.
+
 ## 0.4.6 (2026-12-24)
 
 - **Mermaid flowcharts import correctly in `interactive` and `excalidraw`:** `&`, `-->`, `;` and `%%` inside a label stay text; `classDef`, `class`, `click` and `linkStyle` lines no longer show up as boxes; trailing `;`, `:::class`, `A --yes--> B`, `--> |yes|`, longer arrows, `--x`/`--o` ends, `~~~`, `[[ ]]`, `((( )))` and `>flag]` shapes, multi-word subgraph titles and YAML front matter are read as Mermaid reads them. `direction` inside a subgraph no longer turns the whole diagram.

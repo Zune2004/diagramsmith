@@ -274,7 +274,9 @@ export function buildInteractiveHtml({ plan, styles, colorOf, dark, carriers = [
           meta: r.meta,
           alias: v.alias,
           nodes: (v.spec.nodes || []).map((n) => {
-            const [stroke, bg] = colorOf(st, n.color);
+            const [baseStroke, baseBg] = colorOf(st, n.color);
+            const stroke = n.strokeColor || baseStroke;
+            const bg = n.fillColor || baseBg;
             return {
               id: n.id, label: str(n.label ?? n.id), shape: n.shape || "rectangle", stroke, bg: bg === "transparent" ? null : bg,
               tooltip: str(n.tooltip), detail: str(n.detail), link: str(n.link), drill: doc.drills[n.id] || "",

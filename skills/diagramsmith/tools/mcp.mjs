@@ -96,6 +96,7 @@ export const MCP_TOOLS = [
       properties: {
         spec: { type: "object", description: "Diagram spec object (nodes, edges, groups, steps, inline drills)" },
         styles: { type: "string", description: 'Style presets to embed: "all" or a comma-separated list (e.g. "sketch,clean,midnight")' },
+        preset: { type: "string", enum: PRESET_IDS, description: "Optional style preset" },
         name: { type: "string", description: "Optional output filename base (sanitised with timestamp)" },
       },
       required: ["spec"],
@@ -339,6 +340,7 @@ async function callTool(name, args = {}, { uiEnabled = false } = {}) {
         raw: spec,
         out: outPath,
         styles: args?.styles,
+        preset: args?.preset,
         startDir: outDir,
         rootFile: path.join(outDir, "spec.json"),
         loadSpec: () => {
