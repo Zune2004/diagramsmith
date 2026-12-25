@@ -34,6 +34,7 @@ const USAGE = "usage: diagramsmith <mermaid|excalidraw|interactive|embed-script|
 const CLI_PATH = fileURLToPath(import.meta.url);
 const TOOLS = path.dirname(CLI_PATH);
 const SETUP_PATH = path.join(TOOLS, "setup.mjs");
+const quoted = (p) => (/\s/.test(p) ? `"${p}"` : p);   // for commands the user will paste
 const require = createRequire(import.meta.url);
 
 function missingBrowserMessage(forDraw = false) {
@@ -239,7 +240,7 @@ export function renderMermaid(input, opts = {}) {
     die(`unsupported output format ${ext || "(none)"} for mermaid: expected .svg or .png`);
   }
   const cli = resolveMermaidCli();
-  if (!cli) die(`The static Mermaid renderer is optional. Run: node ${SETUP_PATH} (or use \`diagramsmith interactive flow.mmd\`, which needs nothing extra).`);
+  if (!cli) die(`The static Mermaid renderer is optional. Run: node ${quoted(SETUP_PATH)} (or use \`diagramsmith interactive flow.mmd\`, which needs nothing extra).`);
   const chrome = findChrome();
   if (!chrome) {
     const source = fs.readFileSync(input, "utf8");
@@ -1593,9 +1594,9 @@ function doctor() {
   const major = Number(process.versions.node.split(".")[0]);
   line(major >= 20, `Node ${process.versions.node}`, "install Node 20 or newer from https://nodejs.org");
   const deps = ["puppeteer-core", "@excalidraw/utils", "@dagrejs/dagre"].every(hasPackage);
-  line(deps, "dependencies installed", `run: node ${SETUP_PATH} (or npm install --prefix ${TOOLS})`);
+  line(deps, deps ? "dependencies installed" : "dependencies missing", `run: node ${quoted(SETUP_PATH)} (or npm install --prefix ${quoted(TOOLS)})`);
   const mermaidCli = resolveMermaidCli();
-  console.log(`info static Mermaid renderer (optional): ${mermaidCli ? "installed" : `not installed (run: node ${SETUP_PATH})`}`);
+  console.log(`info static Mermaid renderer (optional): ${mermaidCli ? "installed" : `not installed (run: node ${quoted(SETUP_PATH)})`}`);
   const chrome = findChrome();
   const envName = process.env.PUPPETEER_EXECUTABLE_PATH ? "PUPPETEER_EXECUTABLE_PATH" : process.env.CHROME_PATH ? "CHROME_PATH" : "";
   const envVal = envName ? process.env[envName] : "";
@@ -1604,7 +1605,7 @@ function doctor() {
   console.log(`info your default style file: ${userConfigPath()}`);
   const skill = path.join(os.homedir(), ".claude", "skills", "diagramsmith");
   console.log(`info Claude Code skill link (optional): ${fs.existsSync(skill) ? "present" : "not set up, and not needed"}`);
-  console.log(failed ? "\nSomething needs fixing (see FAIL lines)." : hasDemoScript() ? "\nAll good. Try: npm run demo" : `\nAll good. Try: node ${CLI_PATH} --help`);
+  console.log(failed ? "\nSomething needs fixing (see FAIL lines)." : hasDemoScript() ? "\nAll good. Try: npm run demo" : `\nAll good. Try: node ${quoted(CLI_PATH)} --help`);
   process.exitCode = failed ? 1 : 0;
 }
 
@@ -1659,8 +1660,12 @@ async function main() {
   }
 
   const input = cmd === "style" ? null : opts._[0];
+  if (["mermaid", "excalidraw", "interactive"].includes(cmd) && input && input !== "-") {
+    if (!fs.existsSync(input)) die(`no such file or directory: ${input}`);
+    if (fs.statSync(input).size === 0 && fs.statSync(input).isFile()) die(`${input} is empty: write a Mermaid diagram or a JSON spec into it first`);
+  }
   if (["mermaid", "excalidraw", "interactive", "presets", "check"].includes(cmd) && !hasPackage("puppeteer-core")) {
-    die(`the dependencies are not installed yet.\n  run:  node ${SETUP_PATH}\n  then: node ${CLI_PATH} doctor`);
+    die(`the dependencies are not installed yet.\n  run:  node ${quoted(SETUP_PATH)}\n  then: node ${quoted(CLI_PATH)} doctor`);
   }
 
   let written;

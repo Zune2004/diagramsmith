@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- **First run:** printed setup commands work in a folder with spaces; a wrong or empty input file is named before missing packages are.
 - **Mermaid subgraph links:** arrows connect to zone frames, use zone titles in the explorer, and follow zones when they collapse.
 - **Mermaid flowchart labels and shapes:** quoted labels can span lines, modern node shapes and edge IDs import, and blank labels stay blank on the diagram. Circle and cross line ends (`--oB`, `--xB`, `o-.-o`) and trapezoids are read like Mermaid does.
 - **MCP `render_interactive`:** accepts `preset` in its input schema and passes it to the interactive renderer, opening in that preset and embedding it alongside any `styles`.
