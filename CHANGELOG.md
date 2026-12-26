@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.5.0 (2026-12-28)
 
 - **Node.js:** diagramsmith now requires Node 22.13 or newer. If you use Node 20, install Node 22.13 or newer, or stay on 0.4.6. Its packages already required a newer Node even though 0.4.6 declared Node 20.
 - **Mermaid imports:** parse `%%{init}%%` directives over multiple lines. The `subgraph` and `end` keywords are case-sensitive, following Mermaid 12. In 0.4.6 these keywords also worked with capitals.
