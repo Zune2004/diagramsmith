@@ -17,11 +17,11 @@ jobs:
       fail-fast: false
       matrix:
         os: [ubuntu-latest]
-        node: [20, 22]
+        node: [22.13, 24]
         include:
-          - { os: windows-latest, node: 22 }
+          - { os: windows-latest, node: 24 }
           # macOS is left out: the runner never started in two trial runs (queued, then cancelled by GitHub); add
-          # `- { os: macos-latest, node: 22 }` back once it can be proven.
+          # `- { os: macos-latest, node: 24 }` back once it can be proven.
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-node@v5

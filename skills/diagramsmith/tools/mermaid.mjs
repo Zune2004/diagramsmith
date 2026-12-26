@@ -195,6 +195,27 @@ function stripComment(line) {
   return line.slice(0, end).trim();
 }
 
+function stripDirectives(src) {
+  const chunks = [];
+  let pos = 0;
+  scanOutside(src, (i) => {
+    if (src[i] !== "%" || src[i + 1] !== "%") return;
+    if (src[i + 2] === "{") {
+      const close = src.indexOf("}%%", i + 3);
+      if (close === -1) {
+        throw new Error("Unterminated Mermaid directive: %%{ ... }%% is missing its closing }%%");
+      }
+      chunks.push(src.slice(pos, i), src.slice(i, close + 3).replace(/[^\n]/g, " "));
+      pos = close + 3;
+      return close + 3;
+    }
+    const newline = src.indexOf("\n", i + 2);
+    return newline === -1 ? src.length : newline;
+  });
+  chunks.push(src.slice(pos));
+  return chunks.join("");
+}
+
 function splitStatements(line, multiline = false) {
   const stmts = [];
   let start = 0;
@@ -423,7 +444,7 @@ export function parseMermaid(src) {
     if (endIdx < rawLines.length) startIdx = endIdx + 1;
   }
 
-  const bodyLines = rawLines.slice(startIdx);
+  const bodyLines = stripDirectives(rawLines.slice(startIdx).join("\n")).split("\n");
 
   // Find the first non-empty line (stripping %% comments outside protected text)
   let headerLineIdx = -1;

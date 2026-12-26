@@ -89,7 +89,7 @@ test("CI and release workflows contain the required setup and commands", () => {
     "runs-on: ${{ matrix.os }}",
     "os: [ubuntu-latest]",
     "os: windows-latest",
-    "node: [20, 22]",
+    "node: [22.13, 24]",
     "uses: actions/checkout@v5",
     "uses: actions/setup-node@v5",
     "run: npm ci --prefix skills/diagramsmith/tools",

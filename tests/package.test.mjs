@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 import { spawnSync } from "node:child_process";
+import { nodeVersionSupported } from "../skills/diagramsmith/tools/node-version.mjs";
 
 const ROOT = path.resolve(".");
 
@@ -121,7 +122,7 @@ test("root package.json dependencies match skills/diagramsmith/tools/package.jso
 
   assert.equal(rootPkg.name, "diagramsmith");
   assert.deepEqual(rootPkg.bin, { diagramsmith: "skills/diagramsmith/tools/diagram.mjs" });
-  assert.equal(rootPkg.engines?.node, ">=20");
+  assert.equal(rootPkg.engines?.node, ">=22.13");
   assert.deepEqual(rootPkg.dependencies, toolsPkg.dependencies);
   assert.deepEqual(rootPkg.files, [
     "skills/",
@@ -136,6 +137,47 @@ test("root package.json dependencies match skills/diagramsmith/tools/package.jso
 
   const diagramSrc = fs.readFileSync(path.join(ROOT, "skills", "diagramsmith", "tools", "diagram.mjs"), "utf8");
   assert.ok(diagramSrc.startsWith("#!/usr/bin/env node"), "diagram.mjs must start with #!/usr/bin/env node");
+});
+
+test("Node requirement is 22.13 or newer in package, docs, CI and version checks", () => {
+  const pkg = JSON.parse(fs.readFileSync(path.join(ROOT, "package.json"), "utf8"));
+  assert.equal(pkg.engines?.node, ">=22.13");
+
+  const readme = fs.readFileSync(path.join(ROOT, "README.md"), "utf8");
+  assert.ok(readme.includes("It needs Node.js 22.13 or newer"), "README must promise Node.js 22.13 or newer");
+  assert.equal(readme.includes("Node.js 20 or newer"), false, "README still promises Node.js 20");
+
+  const contributing = fs.readFileSync(path.join(ROOT, "CONTRIBUTING.md"), "utf8");
+  assert.ok(contributing.includes("You need Node.js 22.13 or newer"), "CONTRIBUTING must promise Node.js 22.13 or newer");
+
+  const workflow = fs.readFileSync(path.join(ROOT, ".github", "workflows", "tests.yml"), "utf8");
+  const matrix = workflow.match(/node:\s*\[([^\]]+)\]/);
+  assert.ok(matrix, "tests.yml must define a Node matrix");
+  const versions = matrix[1].split(",").map((v) => Number(v.trim()));
+  assert.deepEqual(versions, [22.13, 24]);
+  for (const version of versions) assert.ok(version >= 22.13, `tests.yml matrix node ${version} is below 22.13`);
+  const includes = [...workflow.matchAll(/node:\s*(\d+(?:\.\d+)?)\s*\}/g)].map((m) => Number(m[1]));
+  assert.ok(includes.length >= 1, "tests.yml must include a Windows Node version");
+  for (const version of includes) assert.ok(version >= 22.13, `tests.yml include node ${version} is below 22.13`);
+
+  const setup = fs.readFileSync(path.join(ROOT, "skills", "diagramsmith", "tools", "setup.mjs"), "utf8");
+  assert.ok(setup.includes("nodeVersionSupported"), "setup.mjs must use the Node version check");
+  assert.ok(setup.includes("install Node 22.13 or newer from https://nodejs.org"), "setup.mjs must name Node 22.13");
+  assert.equal(setup.includes("Node 20 or newer"), false, "setup.mjs still names Node 20");
+
+  const diagram = fs.readFileSync(path.join(ROOT, "skills", "diagramsmith", "tools", "diagram.mjs"), "utf8");
+  assert.ok(diagram.includes("nodeVersionSupported"), "diagram.mjs doctor must use the Node version check");
+  assert.ok(diagram.includes("install Node 22.13 or newer from https://nodejs.org"), "doctor must name Node 22.13");
+  assert.equal(diagram.includes("Node 20 or newer"), false, "doctor still names Node 20");
+
+  const media = fs.readFileSync(path.join(ROOT, "docs", "demo", "make_media.mjs"), "utf8");
+  assert.ok(media.includes("Needs Node >= 22.13"), "make_media.mjs must name Node >= 22.13");
+
+  assert.equal(nodeVersionSupported("22.12.9"), false);
+  assert.equal(nodeVersionSupported("22.13.0"), true);
+  assert.equal(nodeVersionSupported("22.14.0"), true);
+  assert.equal(nodeVersionSupported("24.0.0"), true);
+  assert.equal(nodeVersionSupported("20.19.0"), false);
 });
 
 test("gemini-extension.json parses and has no MCP entry", () => {

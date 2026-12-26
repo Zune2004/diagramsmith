@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // Regenerates every picture the README shows: the preset PNGs, the Mermaid sequence, the
-// interactive explorer screenshot and the demo GIF. Needs Node >= 20, Chrome or Edge (found by
+// interactive explorer screenshot and the demo GIF. Needs Node >= 22.13, Chrome or Edge (found by
 // the project's own browser finder) and ffmpeg on PATH. Writes only inside docs/.
 //
 //   node docs/demo/make_media.mjs

@@ -27,6 +27,7 @@ import { parseMermaid } from "./mermaid.mjs";
 import { findChrome, launchArgs } from "./browser.mjs";
 import { PRESETS, OPTIONS, DENSITY, FONT_IDS, SAMPLE, PROJECT_CONFIG, resolveStyle, userConfigPath, buildGalleryHtml } from "./styles.mjs";
 import { getRelativeLuminance, getContrastRatio, adjustTextColorForContrast } from "./color.mjs";
+import { nodeVersionSupported } from "./node-version.mjs";
 
 const HEX_RE = /^#([0-9a-f]{3}|[0-9a-f]{6})$/i;
 const USAGE = "usage: diagramsmith <mermaid|excalidraw|interactive|embed-script|presets|style|mcp|check|doctor> [input] [-o out.svg|.png|.html|dir] [--open]";
@@ -1591,8 +1592,7 @@ function hasDemoScript() {
 function doctor() {
   let failed = 0;
   const line = (good, msg, fix) => { console.log(`${good ? "ok  " : "FAIL"} ${msg}${!good && fix ? `\n       -> ${fix}` : ""}`); if (!good) failed++; };
-  const major = Number(process.versions.node.split(".")[0]);
-  line(major >= 20, `Node ${process.versions.node}`, "install Node 20 or newer from https://nodejs.org");
+  line(nodeVersionSupported(), `Node ${process.versions.node}`, "install Node 22.13 or newer from https://nodejs.org");
   const deps = ["puppeteer-core", "@excalidraw/utils", "@dagrejs/dagre"].every(hasPackage);
   line(deps, deps ? "dependencies installed" : "dependencies missing", `run: node ${quoted(SETUP_PATH)} (or npm install --prefix ${quoted(TOOLS)})`);
   const mermaidCli = resolveMermaidCli();
@@ -1610,6 +1610,21 @@ function doctor() {
 }
 
 // ---------------------------------------------------------------- main
+
+function validateInput(cmd, input) {
+  if (!input || input === "-") return;
+  if (!fs.existsSync(input)) die(`no such file or directory: ${input}`);
+  const stat = fs.statSync(input);
+  if (stat.isDirectory()) die(`"${input}" is a directory, expected a file`);
+  // Diagram text may have any name (.mmd, .mermaid, .txt); only what is surely something else is refused.
+  const ext = path.extname(input).toLowerCase();
+  if (/^\.(png|jpe?g|gif|webp|svg|pdf|html?|docx?|pptx?|xlsx?|zip)$/.test(ext)) {
+    die(`${input}: ${cmd} cannot read a ${ext} file, it expects ${cmd === "mermaid" ? "a Mermaid file (.mmd)" : "a Mermaid file (.mmd) or a JSON spec"}`);
+  }
+  if (stat.size === 0 || fs.readFileSync(input, "utf8").replace(/^\uFEFF/, "").trim() === "") {
+    die(`${input} is empty: write a Mermaid diagram or a JSON spec into it first`);
+  }
+}
 
 function isHelpRequest(cmd, rest, opts) {
   if (opts && opts.help) return true;
@@ -1660,10 +1675,7 @@ async function main() {
   }
 
   const input = cmd === "style" ? null : opts._[0];
-  if (["mermaid", "excalidraw", "interactive"].includes(cmd) && input && input !== "-") {
-    if (!fs.existsSync(input)) die(`no such file or directory: ${input}`);
-    if (fs.statSync(input).size === 0 && fs.statSync(input).isFile()) die(`${input} is empty: write a Mermaid diagram or a JSON spec into it first`);
-  }
+  if (["mermaid", "excalidraw", "interactive"].includes(cmd)) validateInput(cmd, input);
   if (["mermaid", "excalidraw", "interactive", "presets", "check"].includes(cmd) && !hasPackage("puppeteer-core")) {
     die(`the dependencies are not installed yet.\n  run:  node ${quoted(SETUP_PATH)}\n  then: node ${quoted(CLI_PATH)} doctor`);
   }

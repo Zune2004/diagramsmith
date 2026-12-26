@@ -94,3 +94,115 @@ sequenceDiagram
     }
   );
 });
+
+test("parseMermaid removes a multiline directive from the start of the file", () => {
+  const spec = parseMermaid(`%%{init: {
+  "theme": "dark"
+}}%%
+flowchart TD
+  A --> B
+`);
+  assert.equal(spec.direction, "TB");
+  assert.deepEqual(spec.nodes.map(({ id, label }) => [id, label]), [["A", "A"], ["B", "B"]]);
+  assert.deepEqual(spec.edges, [{ from: "A", to: "B" }]);
+});
+
+test("parseMermaid removes a one-line directive", () => {
+  const spec = parseMermaid(`%%{init: {"theme": "dark"}}%%
+flowchart LR
+  A --> B
+`);
+  assert.equal(spec.direction, "LR");
+  assert.deepEqual(spec.nodes.map((n) => n.id), ["A", "B"]);
+  assert.deepEqual(spec.edges, [{ from: "A", to: "B" }]);
+});
+
+test("parseMermaid removes a directive after a comment", () => {
+  const spec = parseMermaid(`%% a comment before the directive
+%%{init: {
+  "theme": "dark"
+}}%%
+flowchart LR
+  A --> B
+`);
+  assert.equal(spec.direction, "LR");
+  assert.deepEqual(spec.nodes.map((n) => n.id), ["A", "B"]);
+  assert.deepEqual(spec.edges, [{ from: "A", to: "B" }]);
+});
+
+test("parseMermaid removes a directive after blank lines", () => {
+  const spec = parseMermaid(`
+
+   
+%%{init: {
+  "theme": "dark"
+}}%%
+flowchart LR
+  A --> B
+`);
+  assert.equal(spec.direction, "LR");
+  assert.deepEqual(spec.nodes.map((n) => n.id), ["A", "B"]);
+  assert.deepEqual(spec.edges, [{ from: "A", to: "B" }]);
+});
+
+test("parseMermaid removes a directive after YAML front matter", () => {
+  const spec = parseMermaid(`---
+title: Dark
+---
+%%{init: {
+  "theme": "dark"
+}}%%
+flowchart LR
+  A --> B
+`);
+  assert.equal(spec.direction, "LR");
+  assert.deepEqual(spec.nodes.map((n) => n.id), ["A", "B"]);
+  assert.deepEqual(spec.edges, [{ from: "A", to: "B" }]);
+});
+
+test("parseMermaid removes a second directive later in the file", () => {
+  const spec = parseMermaid(`%%{init: {
+  "theme": "dark"
+}}%%
+flowchart LR
+  A --> B
+%%{themeVariables: {
+  "primaryColor": "#ffffff"
+}}%%
+  B --> C
+`);
+  assert.equal(spec.direction, "LR");
+  assert.deepEqual(spec.nodes.map((n) => n.id), ["A", "B", "C"]);
+  assert.deepEqual(spec.edges, [{ from: "A", to: "B" }, { from: "B", to: "C" }]);
+});
+
+test("a normal %% comment ends at its line even when it mentions %%{", () => {
+  const spec = parseMermaid(`flowchart LR
+  %% this note says %%{init: {"theme": "dark"}}%% but is only a comment
+  A --> B %% trailing comment
+  B --> C
+`);
+  assert.deepEqual(spec.nodes.map((n) => n.id), ["A", "B", "C"]);
+  assert.deepEqual(spec.edges, [{ from: "A", to: "B" }, { from: "B", to: "C" }]);
+});
+
+test("a %%{ inside a node label is text, not a directive", () => {
+  const spec = parseMermaid(`flowchart LR
+  A["keep %%{init: {}}%% as text"] --> B[unfinished %%{ tail]
+`);
+  const labels = new Map(spec.nodes.map((n) => [n.id, n.label]));
+  assert.equal(labels.get("A"), "keep %%{init: {}}%% as text");
+  assert.equal(labels.get("B"), "unfinished %%{ tail");
+  assert.deepEqual(spec.edges, [{ from: "A", to: "B" }]);
+});
+
+test("parseMermaid gives a clear error for a directive that never ends", () => {
+  assert.throws(
+    () => parseMermaid(`%%{init: {
+  "theme": "dark"
+flowchart TD
+  A --> B
+`),
+    { message: "Unterminated Mermaid directive: %%{ ... }%% is missing its closing }%%" }
+  );
+});

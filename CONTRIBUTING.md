@@ -4,7 +4,7 @@ Bug reports, fixes and small improvements are welcome. For a larger change, open
 
 ## Set up
 
-You need Node.js 20 or newer, and Chrome or Edge.
+You need Node.js 22.13 or newer, and Chrome or Edge.
 
 ```bash
 git clone https://github.com/Zune2004/diagramsmith.git

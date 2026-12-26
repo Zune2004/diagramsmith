@@ -6,6 +6,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { findChrome } from "./browser.mjs";
+import { nodeVersionSupported } from "./node-version.mjs";
 
 const TOOLS = path.dirname(fileURLToPath(import.meta.url));
 const fail = (m) => { console.error(`setup: ${m}`); process.exit(1); };
@@ -18,8 +19,8 @@ export function browserNotice(chrome = findChrome()) {
 }
 
 function run() {
-  if (Number(process.versions.node.split(".")[0]) < 20) {
-    fail(`Node ${process.versions.node} is too old; install Node 20 or newer from https://nodejs.org`);
+  if (!nodeVersionSupported()) {
+    fail(`Node ${process.versions.node} is too old; install Node 22.13 or newer from https://nodejs.org`);
   }
 
   const env = { ...process.env };

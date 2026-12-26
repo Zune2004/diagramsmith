@@ -256,7 +256,7 @@ These are the next things to fix. [Issues](https://github.com/Zune2004/diagramsm
 ## Limits to know
 
 - Rendering is local: no account, no API key, no telemetry. Diagrams are not sent anywhere; the renderer starts a local `127.0.0.1` server only.
-- It needs Node.js 20 or newer and Google Chrome or Microsoft Edge (override with `CHROME_PATH` or `PUPPETEER_EXECUTABLE_PATH`). On first install, the npm packages are a few hundred MB; the browser is reused, not downloaded.
+- It needs Node.js 22.13 or newer and Google Chrome or Microsoft Edge (override with `CHROME_PATH` or `PUPPETEER_EXECUTABLE_PATH`). On first install, the npm packages are a few hundred MB; the browser is reused, not downloaded.
 - A PNG export of a very large diagram (for example 300 nodes) can be too large. Use SVG, a lower `--scale`, or split the diagram.
 - For Mermaid, a style preset changes colours and fonts only. The hand-drawn look comes from the Excalidraw-style renderer.
 - The interactive page needs a current browser (Chrome, Edge, Firefox 113+ or Safari 16.4+); it unpacks its payload in the browser.
