@@ -987,41 +987,60 @@ function serveTools() {
       const data = { elements: scene.elements.filter(e => !e.isDeleted), appState: scene.appState || {}, files: scene.files || {} };
       const halos = data.elements.map((element) => element.type === "text" &&
         /^#[0-9a-f]{6}$/i.test(element.customData?.labelHalo) && element.customData.labelHalo);
-      const outlined = halos.some(Boolean);
-      const res = await exportScene({ type: outlined ? "svg" : type, data, config });
-      if (outlined) {
-        // Excalidraw exports one top-level group per element, in scene order.
-        const groups = [...res.children].filter((child) => child.localName === "g");
-        halos.forEach((halo, i) => {
-          if (!halo) return;
-          const labels = groups[i]?.querySelectorAll("text");
-          if (!labels?.length) throw new Error("could not find the outlined label in the exported SVG");
-          for (const text of labels) {
-            text.setAttribute("stroke", halo);
-            text.setAttribute("stroke-width", Math.max(2, data.elements[i].fontSize / 6));
-            text.setAttribute("stroke-linejoin", "round");
-            text.setAttribute("paint-order", "stroke");
-          }
-        });
-      }
-      if (type === "svg") return res.outerHTML;
-      if (outlined) {
-        // Use the outlined SVG (already at the asked scale) for PNG too; the canvas exporter has no text-stroke option.
-        const url = URL.createObjectURL(new Blob([new XMLSerializer().serializeToString(res)], { type: "image/svg+xml" }));
-        try {
-          const image = new Image();
-          image.src = url;
-          await image.decode();
-          const canvas = document.createElement("canvas");
-          canvas.width = Math.ceil(image.naturalWidth);
-          canvas.height = Math.ceil(image.naturalHeight);
-          const context = canvas.getContext("2d");
-          if (!context) return null;
-          context.drawImage(image, 0, 0, canvas.width, canvas.height);
-          return canvas.toDataURL("image/png").split(",")[1] || null;
-        } finally {
-          URL.revokeObjectURL(url);
+      if (type === "png") return await renderPng(data, halos, config);
+      const res = await exportScene({ type, data, config });
+      // Excalidraw exports one top-level group per element, in scene order.
+      const groups = [...res.children].filter((child) => child.localName === "g");
+      halos.forEach((halo, i) => {
+        if (!halo) return;
+        const labels = groups[i]?.querySelectorAll("text");
+        if (!labels?.length) throw new Error("could not find the outlined label in the exported SVG");
+        for (const text of labels) {
+          text.setAttribute("stroke", halo);
+          text.setAttribute("stroke-width", Math.max(2, data.elements[i].fontSize / 6));
+          text.setAttribute("stroke-linejoin", "round");
+          text.setAttribute("paint-order", "stroke");
         }
+      });
+      return res.outerHTML;
+    };
+    // PNG goes through Excalidraw's own canvas export, which waits for its fonts. An outlined label is marked with a
+    // hundredth of a pixel in its font size, so the outline can be drawn under exactly that text.
+    async function renderPng(data, halos, config) {
+      const colours = [...new Set(halos.filter(Boolean))];
+      const marks = new Map();
+      data = { ...data, elements: data.elements.map((el, i) => {
+        if (!halos[i]) return el;
+        const fontSize = Number((el.fontSize + (colours.indexOf(halos[i]) + 1) / 100).toFixed(2));
+        marks.set(fontSize, halos[i]);
+        return { ...el, fontSize };
+      }) };
+      const wanted = { text: 0, outline: 0 }, drawn = { text: 0, outline: 0 };
+      data.elements.forEach((el, i) => {
+        if (el.type !== "text") return;
+        const lines = el.text.split("\\n").filter((line) => line.trim()).length;
+        wanted.text += lines;
+        if (halos[i]) wanted.outline += lines;
+      });
+      const proto = CanvasRenderingContext2D.prototype, fillText = proto.fillText;
+      proto.fillText = function (text, ...at) {
+        const halo = marks.get(parseFloat(/([\\d.]+)px/.exec(this.font)?.[1]));
+        if (text.trim()) { drawn.text++; if (halo) drawn.outline++; }
+        if (halo) {
+          this.save();
+          this.strokeStyle = halo;
+          this.lineWidth = Math.max(2, parseFloat(/([\\d.]+)px/.exec(this.font)[1]) / 6);
+          this.lineJoin = "round";
+          this.strokeText(text, ...at);
+          this.restore();
+        }
+        return fillText.call(this, text, ...at);
+      };
+      let res;
+      try { res = await exportScene({ type: "png", data, config }); } finally { proto.fillText = fillText; }
+      if (res && (drawn.text < wanted.text || drawn.outline < wanted.outline)) {
+        throw new Error("the PNG is missing label text (" + drawn.text + " of " + wanted.text + " lines, "
+          + drawn.outline + " of " + wanted.outline + " outlined); use -o file.svg");
       }
       return await new Promise(r => { const fr = new FileReader(); fr.onload = () => r(fr.result.split(",")[1]); fr.readAsDataURL(res); });
     };
