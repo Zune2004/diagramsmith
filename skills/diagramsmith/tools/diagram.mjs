@@ -23,10 +23,10 @@ import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { createRequire } from "node:module";
 import { buildInteractiveHtml, planInteractive } from "./interactive.mjs";
-import { parseMermaid } from "./mermaid.mjs";
+import { normalizeCssColor, parseMermaid } from "./mermaid.mjs";
 import { findChrome, launchArgs } from "./browser.mjs";
-import { PRESETS, OPTIONS, DENSITY, FONT_IDS, SAMPLE, PROJECT_CONFIG, resolveStyle, userConfigPath, buildGalleryHtml } from "./styles.mjs";
-import { getRelativeLuminance, getContrastRatio, adjustTextColorForContrast } from "./color.mjs";
+import { PRESETS, OPTIONS, DENSITY, FONT_IDS, SAMPLE, PROJECT_CONFIG, resolveStyle, userConfigPath, buildGalleryHtml, mix } from "./styles.mjs";
+import { getRelativeLuminance, getContrastRatio, adjustTextColorForContrast, applyDarkFilter, selectLabelColors } from "./color.mjs";
 import { nodeVersionSupported } from "./node-version.mjs";
 
 const HEX_RE = /^#([0-9a-f]{3}|[0-9a-f]{6})$/i;
@@ -240,21 +240,29 @@ export function renderMermaid(input, opts = {}) {
   if (ext !== ".svg" && ext !== ".png") {
     die(`unsupported output format ${ext || "(none)"} for mermaid: expected .svg or .png`);
   }
+  const { text: source, utf16 } = opts.inputText ?? readDiagramText(input);
   const cli = resolveMermaidCli();
   if (!cli) die(`The static Mermaid renderer is optional. Run: node ${quoted(SETUP_PATH)} (or use \`diagramsmith interactive flow.mmd\`, which needs nothing extra).`);
   const chrome = findChrome();
   if (!chrome) {
-    const source = fs.readFileSync(input, "utf8");
     die(missingBrowserMessage(false), 2, { mermaidSource: source });
   }
   ensureDir(path.dirname(out));
   const cfg = path.join(os.tmpdir(), `diagram-puppeteer-${process.pid}-${Date.now()}.json`);
   const style = resolveStyle({}, { preset: opts.preset, startDir: opts.startDir || path.dirname(path.resolve(input)) });
   const mcfg = path.join(os.tmpdir(), `diagram-mermaid-${process.pid}-${Date.now()}.json`);
+  const converted = utf16 ? path.join(os.tmpdir(), `diagram-mermaid-${process.pid}-${Date.now()}.mmd`) : null;
   try {
+    if (converted) fs.writeFileSync(converted, source, "utf8");
+    // The static renderer supports other Mermaid grammars too; count only those we can parse.
+    if (source.length > 1500) {
+      let spec;
+      try { spec = parseMermaid(source); } catch {}
+      if (spec) reportLargeChart(spec);
+    }
     fs.writeFileSync(cfg, JSON.stringify({ headless: true, executablePath: chrome, args: launchArgs() }));
     fs.writeFileSync(mcfg, JSON.stringify(buildMermaidConfig(style, opts)));
-    const args = [cli, "-i", path.resolve(input), "-o", out, "-p", cfg, "-c", mcfg, "-q", "-b", opts.bg || style.canvas];
+    const args = [cli, "-i", converted || path.resolve(input), "-o", out, "-p", cfg, "-c", mcfg, "-q", "-b", opts.bg || style.canvas];
     if (ext === ".png") args.push("-s", String(opts.scale || 2));
     const r = spawnSync(process.execPath, args, { stdio: ["ignore", "pipe", "pipe"], encoding: "utf8" });
     if (r.stdout && r.stdout.trim()) log(r.stdout.trimEnd());
@@ -262,10 +270,20 @@ export function renderMermaid(input, opts = {}) {
   } finally {
     fs.rmSync(cfg, { force: true });
     fs.rmSync(mcfg, { force: true });
+    if (converted) fs.rmSync(converted, { force: true });
   }
   log(`wrote ${out}`);
   reportSize(out, log);
   return out;
+}
+
+function reportLargeChart(spec) {
+  const boxes = Array.isArray(spec.nodes) ? spec.nodes.filter((node) => node?.shape !== "text").length : 0;
+  const arrows = Array.isArray(spec.edges) ? spec.edges.length : 0;
+  // Announce before synchronous layout so the warning can reach stderr while layout is busy.
+  if (boxes > 1500 || arrows > 1500) {
+    console.error(`diagramsmith: laying out ${boxes} boxes and ${arrows} arrows. Large charts can take minutes.`);
+  }
 }
 
 // ---------------------------------------------------------------- excalidraw spec -> elements
@@ -759,6 +777,8 @@ export function specToScene(spec, metaOut, style = resolveStyle(spec), warn = co
   }
 
   // --- nodes
+  const canvas = normalizeCssColor(style.canvas) || style.canvas;
+  const styleInk = normalizeCssColor(style.ink) || style.ink;
   for (const n of nodes) {
     const { cx, cy, p } = nodeLayout.get(n.id);
     let [stroke, bg] = colors(n.color);
@@ -778,27 +798,34 @@ export function specToScene(spec, metaOut, style = resolveStyle(spec), warn = co
       roughness, strokeWidth: sw,
       strokeStyle: n.style || "solid", roundness: shape === "rectangle" ? (round ? { type: 3 } : null) : { type: 2 },
     });
-    let nodeTextInk = style.ink;
-    const minContrast = style.rules?.minContrast ?? spec.rules?.minContrast ?? 4.5;
-    if (n.fillColor && fillKind !== "none" && HEX_RE.test(n.fillColor)) {
-      nodeTextInk = adjustTextColorForContrast(style.ink, n.fillColor, minContrast);
-    } else {
-      const isLightCanvas = getRelativeLuminance(style.canvas) > 0.5;
-      if (isLightCanvas) {
-        const nodeFill = (fillKind === "none" || !bg || bg === "transparent") ? style.canvas : (n.fill && HEX_RE.test(n.fill) ? n.fill : bg);
-        if (HEX_RE.test(nodeFill) && HEX_RE.test(style.ink)) {
-          const ratio = getContrastRatio(style.ink, nodeFill);
-          if (ratio < minContrast) {
-            const presetInk = PRESETS[style.id]?.ink || style.ink;
-            nodeTextInk = presetInk;
-            warn(`warning: contrast ratio for node "${n.id}" (${ratio}:1) is below minContrast (${minContrast}:1); keeping preset text colour "${presetInk}"`);
-          }
-        }
-      }
-    }
     elements.push(tag(el, { k: "node", id: n.id }));
     if ((n.label ?? n.id) !== "") {
-      const label = textEl(n.label ?? n.id, cx, cy, n.fontSize || fontSize, fontFamily, nodeTextInk, el.id);
+      const minContrast = style.rules?.minContrast ?? spec.rules?.minContrast ?? 4.5;
+      let visibleFill = normalizeCssColor(el.backgroundColor);
+      if (visibleFill === "transparent") visibleFill = null;
+      const alpha = /^#(?:[0-9a-f]{6}([0-9a-f]{2})|[0-9a-f]{3}([0-9a-f]))$/i.exec(el.backgroundColor);
+      if (visibleFill && alpha) {
+        const opacity = parseInt(alpha[1] ?? alpha[2].repeat(2), 16) / 255;
+        visibleFill = mix(canvas, visibleFill, opacity);
+      }
+      // Patterned fills expose both their ink and the canvas between the lines.
+      const backgrounds = visibleFill && fillKind === "solid" ? [visibleFill] : [canvas];
+      if (visibleFill && fillKind !== "solid") backgrounds.push(visibleFill);
+      const custom = normalizeCssColor(n.textColor);
+      const previous = n.fillColor && visibleFill
+        ? adjustTextColorForContrast(styleInk, visibleFill, minContrast)
+        : styleInk;
+      const { ink, halo } = selectLabelColors([custom === "transparent" ? null : custom, previous, styleInk], backgrounds, {
+        nativeDark: style.mode === "dark", target: minContrast,
+      });
+      if (!n.fillColor && !custom && HEX_RE.test(style.ink) && getRelativeLuminance(style.canvas) > 0.5) {
+        const ratio = getContrastRatio(style.ink, visibleFill || style.canvas);
+        if (ratio < minContrast) {
+          warn(`warning: contrast ratio for node "${n.id}" (${ratio}:1) is below minContrast (${minContrast}:1); using text colour "${ink}"`);
+        }
+      }
+      const label = textEl(n.label ?? n.id, cx, cy, n.fontSize || fontSize, fontFamily, ink, el.id);
+      if (halo) label.customData = { labelHalo: halo };
       el.boundElements = [{ type: "text", id: label.id }];
       elements.push(tag(label, { k: "node", id: n.id, lbl: 1 }));
     }
@@ -958,8 +985,44 @@ function serveTools() {
     window.EXCALIDRAW_ASSET_PATH = location.origin + "/node_modules/@excalidraw/utils/dist/prod/";
     window.__render = async (scene, type, config) => {
       const data = { elements: scene.elements.filter(e => !e.isDeleted), appState: scene.appState || {}, files: scene.files || {} };
-      const res = await exportScene({ type, data, config });
+      const halos = data.elements.map((element) => element.type === "text" &&
+        /^#[0-9a-f]{6}$/i.test(element.customData?.labelHalo) && element.customData.labelHalo);
+      const outlined = halos.some(Boolean);
+      const res = await exportScene({ type: outlined ? "svg" : type, data, config });
+      if (outlined) {
+        // Excalidraw exports one top-level group per element, in scene order.
+        const groups = [...res.children].filter((child) => child.localName === "g");
+        halos.forEach((halo, i) => {
+          if (!halo) return;
+          const labels = groups[i]?.querySelectorAll("text");
+          if (!labels?.length) throw new Error("could not find the outlined label in the exported SVG");
+          for (const text of labels) {
+            text.setAttribute("stroke", halo);
+            text.setAttribute("stroke-width", Math.max(2, data.elements[i].fontSize / 6));
+            text.setAttribute("stroke-linejoin", "round");
+            text.setAttribute("paint-order", "stroke");
+          }
+        });
+      }
       if (type === "svg") return res.outerHTML;
+      if (outlined) {
+        // Use the outlined SVG (already at the asked scale) for PNG too; the canvas exporter has no text-stroke option.
+        const url = URL.createObjectURL(new Blob([new XMLSerializer().serializeToString(res)], { type: "image/svg+xml" }));
+        try {
+          const image = new Image();
+          image.src = url;
+          await image.decode();
+          const canvas = document.createElement("canvas");
+          canvas.width = Math.ceil(image.naturalWidth);
+          canvas.height = Math.ceil(image.naturalHeight);
+          const context = canvas.getContext("2d");
+          if (!context) return null;
+          context.drawImage(image, 0, 0, canvas.width, canvas.height);
+          return canvas.toDataURL("image/png").split(",")[1] || null;
+        } finally {
+          URL.revokeObjectURL(url);
+        }
+      }
       return await new Promise(r => { const fr = new FileReader(); fr.onload = () => r(fr.result.split(",")[1]); fr.readAsDataURL(res); });
     };
     window.__ready = true;
@@ -991,15 +1054,31 @@ function serveTools() {
   return new Promise((r) => server.listen(0, "127.0.0.1", () => r(server)));
 }
 
-function readJson(file) {
+function readDiagramText(file) {
+  const bytes = fs.readFileSync(file);
+  const bom = bytes.length >= 2 ? bytes.readUInt16BE(0) : 0;
+  if (bom === 0xfffe || bom === 0xfeff) {
+    const encoding = bom === 0xfffe ? "utf-16le" : "utf-16be";
+    let text;
+    try { text = new TextDecoder(encoding, { fatal: true }).decode(bytes.subarray(2)); }
+    catch { die(file + ": invalid UTF-16 input; save it again as UTF-8 or UTF-16 with a BOM"); }
+    return { text, utf16: true };
+  }
+  // NUL bytes are not valid in diagram text. PowerShell's UTF-16 diagram syntax
+  // has them even when labels contain non-ASCII characters.
+  if (bytes.includes(0)) die(file + ": UTF-16 input needs a byte-order mark (BOM); save it with a BOM or as UTF-8");
+  return { text: bytes.toString("utf8").replace(/^\uFEFF/, ""), utf16: false };
+}
+
+function readJson(file, content) {
   if (!fs.existsSync(file)) die(`no such file: ${file}`);
   if (fs.statSync(file).isDirectory()) die(`"${file}" is a directory, expected a file`);
-  const content = fs.readFileSync(file, "utf8").replace(/^\uFEFF/, "");
+  content ??= readDiagramText(file).text;
   const sniffChunk = content.slice(0, 65536);
   const sniffLines = sniffChunk.split("\n", 200);
   const trimmedSniff = sniffLines.join("\n").trimStart();
 
-  if (file.endsWith(".mmd") || /^(?:flowchart|graph|stateDiagram)\b/i.test(trimmedSniff)) {
+  if (path.extname(file).toLowerCase() === ".mmd" || /^(?:flowchart|graph|stateDiagram)\b/i.test(trimmedSniff)) {
     try {
       const spec = parseMermaid(content);
       if (!spec.title) spec.title = path.basename(file, path.extname(file));
@@ -1040,7 +1119,10 @@ async function exportScenes(b, scenes, type, opts) {
       ...(type === "png" ? { scale: opts.scale || 2 } : {}),
     };
     const results = [];
-    for (const scene of scenes) {
+    for (let scene of scenes) {
+      // The dark export converts every colour itself; the outline is added after it, so convert that one here.
+      if (opts.dark) scene = { ...scene, elements: scene.elements.map((el) => el.customData?.labelHalo
+        ? { ...el, customData: { ...el.customData, labelHalo: applyDarkFilter(el.customData.labelHalo) } } : el) };
       let res;
       try {
         res = await page.evaluate((s, t, c) => window.__render(s, t, c), scene, type, config);
@@ -1074,7 +1156,7 @@ export async function renderExcalidraw(input, opts = {}) {
     if (!input) die("missing input .json/.excalidraw");
     if (!fs.existsSync(input)) die(`no such file: ${input}`);
     if (fs.statSync(input).isDirectory()) die(`"${input}" is a directory, expected a file`);
-    raw = readJson(input);
+    raw = readJson(input, opts.inputText?.text);
     startDir = path.dirname(path.resolve(input));
   }
   const out = path.resolve(opts.out || defaultOut(input, "svg"));
@@ -1092,6 +1174,7 @@ export async function renderExcalidraw(input, opts = {}) {
   if (raw.type !== "excalidraw") {
     style = resolveStyle(raw, { preset: opts.preset, startDir, warn: (m) => log(`warning: ${m}`) });
     log(`style: ${style.id} (${style.source})`);
+    reportLargeChart(raw);
     scene = specToScene(raw, undefined, style, log);
     if (ext !== ".json") {
       ensureDir(path.dirname(editable));
@@ -1135,7 +1218,7 @@ export async function renderInteractive(input, opts = {}) {
     if (!input) die("missing input spec.json");
     if (!fs.existsSync(input)) die(`no such file: ${input}`);
     if (fs.statSync(input).isDirectory()) die(`"${input}" is a directory, expected a file`);
-    raw = readJson(input);
+    raw = readJson(input, opts.inputText?.text);
     rootFile = path.resolve(input);
     startDir = path.dirname(rootFile);
   }
@@ -1179,6 +1262,8 @@ export async function renderInteractive(input, opts = {}) {
   }
   const plan = planInteractive(raw, { rootFile, loadSpec, warn: (m) => log(`warning: ${m}`) });
   const variants = plan.docs.flatMap((d) => d.variants);
+  const largest = plan.docs.reduce((a, b) => (b.spec.nodes?.length || 0) > (a.spec.nodes?.length || 0) ? b : a);
+  reportLargeChart(largest.spec);
   for (const v of variants) {
     v.render = {};
     for (const st of styles) { const meta = []; v.render[st.id] = { meta, scene: specToScene(v.spec, meta, st, log) }; }
@@ -1621,9 +1706,11 @@ function validateInput(cmd, input) {
   if (/^\.(png|jpe?g|gif|webp|svg|pdf|html?|docx?|pptx?|xlsx?|zip)$/.test(ext)) {
     die(`${input}: ${cmd} cannot read a ${ext} file, it expects ${cmd === "mermaid" ? "a Mermaid file (.mmd)" : "a Mermaid file (.mmd) or a JSON spec"}`);
   }
-  if (stat.size === 0 || fs.readFileSync(input, "utf8").replace(/^\uFEFF/, "").trim() === "") {
+  const source = readDiagramText(input);
+  if (source.text.trim() === "") {
     die(`${input} is empty: write a Mermaid diagram or a JSON spec into it first`);
   }
+  return source;
 }
 
 function isHelpRequest(cmd, rest, opts) {
@@ -1656,11 +1743,6 @@ async function main() {
     console.log(require("./package.json").version);
     return;
   }
-  if (cmd === "mcp") {
-    const { startMcpServer } = await import("./mcp.mjs");
-    await startMcpServer();
-    return;
-  }
   const opts = parseArgs(rest);
 
   if (isHelpRequest(cmd, rest, opts)) {
@@ -1669,13 +1751,29 @@ async function main() {
     console.log(USAGE);
     return;
   }
+  if (cmd === "doctor") {
+    doctor();
+    return;
+  }
+  // Static imports above use only Node 20-compatible APIs. Load optional
+  // renderer packages and the MCP entry point only after checking Node.
+  if (!nodeVersionSupported()) {
+    console.error(`diagramsmith needs Node 22.13 or newer; this is Node ${process.versions.node}. Get it from https://nodejs.org`);
+    process.exitCode = 1;
+    return;
+  }
+  if (cmd === "mcp") {
+    const { startMcpServer } = await import("./mcp.mjs");
+    await startMcpServer();
+    return;
+  }
   if (!cmd) {
     console.log(USAGE);
     return;
   }
 
   const input = cmd === "style" ? null : opts._[0];
-  if (["mermaid", "excalidraw", "interactive"].includes(cmd)) validateInput(cmd, input);
+  if (["mermaid", "excalidraw", "interactive"].includes(cmd)) opts.inputText = validateInput(cmd, input);
   if (["mermaid", "excalidraw", "interactive", "presets", "check"].includes(cmd) && !hasPackage("puppeteer-core")) {
     die(`the dependencies are not installed yet.\n  run:  node ${quoted(SETUP_PATH)}\n  then: node ${quoted(CLI_PATH)} doctor`);
   }
@@ -1688,7 +1786,6 @@ async function main() {
   else if (cmd === "presets") written = await renderGallery(opts);
   else if (cmd === "style") styleCommand(opts._, opts);
   else if (cmd === "check") await check(opts);
-  else if (cmd === "doctor") doctor();
   else die(`unknown command "${cmd}"\n${USAGE}`);
 
   if (written && opts.open) openFile(written);

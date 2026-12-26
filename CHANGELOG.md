@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- **Node.js:** diagramsmith now requires Node 22.13 or newer. If you use Node 20, install Node 22.13 or newer, or stay on 0.4.6. Its packages already required a newer Node even though 0.4.6 declared Node 20.
+- **Mermaid imports:** parse `%%{init}%%` directives over multiple lines. The `subgraph` and `end` keywords are case-sensitive, following Mermaid 12. In 0.4.6 these keywords also worked with capitals.
+- **JSON edges:** use `fromGroup` and `toGroup` to attach arrows to zone frames.
+- **Readable labels:** labels on coloured boxes stay readable in light and dark. Where no text colour works on the fill, the label gets an outline in SVG, PNG and interactive output. `color:` in Mermaid styles is used when it is readable, `fill:none` gives a box without fill, and UTF-16 files with a byte-order mark can be read.
 - **First run:** printed setup commands work in a folder with spaces; a wrong or empty input file is named before missing packages are.
 - **Mermaid subgraph links:** arrows connect to zone frames, use zone titles in the explorer, and follow zones when they collapse.
 - **Mermaid flowchart labels and shapes:** quoted labels can span lines, modern node shapes and edge IDs import, and blank labels stay blank on the diagram. Circle and cross line ends (`--oB`, `--xB`, `o-.-o`) and trapezoids are read like Mermaid does.

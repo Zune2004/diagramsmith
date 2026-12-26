@@ -49,9 +49,96 @@ export function getRelativeLuminance(hex) {
 export function getContrastRatio(hex1, hex2) {
   const l1 = getRelativeLuminance(hex1);
   const l2 = getRelativeLuminance(hex2);
-  const lighter = Math.max(l1, l2);
-  const darker = Math.min(l1, l2);
-  return Number(((lighter + 0.05) / (darker + 0.05)).toFixed(2));
+  return Number(luminanceContrast(l1, l2).toFixed(2));
+}
+
+function luminanceContrast(a, b) {
+  return (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05);
+}
+
+const rgbHex = (channels) => "#" + channels
+  .map((channel) => Math.round(Math.max(0, Math.min(255, channel))).toString(16).padStart(2, "0"))
+  .join("");
+
+/** Apply the SVG viewer's CSS filter to an opaque sRGB hex colour. */
+export function applyDarkFilter(hex) {
+  // invert(93%) is a component transfer from 0.93 to 0.07, already in range.
+  const [r, g, b] = parseHex(hex).map((channel) => 0.93 * 255 - 0.86 * channel);
+  // The CSS hue-rotate matrix at 180 degrees (cos = -1, sin = 0).
+  return rgbHex([
+    -0.574 * r + 1.430 * g + 0.144 * b,
+     0.426 * r + 0.430 * g + 0.144 * b,
+     0.426 * r + 1.430 * g - 0.856 * b,
+  ]);
+}
+
+function luminances(hex) {
+  return { ink: hex, light: getRelativeLuminance(hex), dark: getRelativeLuminance(applyDarkFilter(hex)) };
+}
+
+const extremes = ["#000000", "#ffffff"].map(luminances);
+let tints;
+
+/** Choose text readable over every listed background in each displayed mode. */
+export function selectLabelColors(preferred, backgrounds, { nativeDark = false, target = 4.5 } = {}) {
+  const fills = backgrounds.map(luminances);
+  const contrast = (a, b) => nativeDark ? luminanceContrast(a.light, b.light)
+    : Math.min(luminanceContrast(a.light, b.light), luminanceContrast(a.dark, b.dark));
+  const score = (candidate) => {
+    let worst = Infinity;
+    for (const fill of fills) worst = Math.min(worst, contrast(candidate, fill));
+    return worst;
+  };
+  const threshold = Math.max(4.5, target);
+  const primary = [...preferred.filter(Boolean).map(luminances), ...extremes];
+  for (const candidate of primary) {
+    if (score(candidate) >= threshold) return { ink: candidate.ink };
+  }
+
+  if (!tints) {
+    tints = Array.from({ length: 256 }, (_, grey) => luminances(rgbHex([grey, grey, grey])));
+    // Include saturated and mixed tints: the filter changes their luminance
+    // differently from a neutral grey of the same light-mode luminance.
+    for (let r = 0; r <= 255; r += 17) {
+      for (let g = 0; g <= 255; g += 17) {
+        for (let b = 0; b <= 255; b += 17) tints.push(luminances(rgbHex([r, g, b])));
+      }
+    }
+  }
+  let best = primary[0];
+  let outlined = primary.find((candidate) => extremes.some((color) => contrast(candidate, color) >= 4.5));
+  let halo = extremes.find((color) => contrast(outlined, color) >= 4.5).ink;
+  let bestScore = score(best);
+  for (const candidate of primary.slice(1)) {
+    const value = score(candidate);
+    if (value > bestScore) {
+      best = candidate;
+      bestScore = value;
+    }
+  }
+  let outlinedScore = score(outlined);
+  for (const candidate of tints) {
+    const value = score(candidate);
+    if (value > bestScore) {
+      best = candidate;
+      bestScore = value;
+    }
+    if (value > outlinedScore) {
+      const outline = extremes.find((color) => contrast(candidate, color) >= 4.5);
+      if (outline) {
+        outlined = candidate;
+        outlinedScore = value;
+        halo = outline.ink;
+      }
+    }
+  }
+  if (bestScore >= threshold) return { ink: best.ink };
+  if (bestScore > outlinedScore) {
+    const outline = tints.find((color) => contrast(best, color) >= 4.5);
+    if (outline) return { ink: best.ink, halo: outline.ink };
+  }
+  // Opposite black/white always qualify as a halo pair, even after inversion.
+  return { ink: outlined.ink, halo };
 }
 
 function hexToHsl(hex) {

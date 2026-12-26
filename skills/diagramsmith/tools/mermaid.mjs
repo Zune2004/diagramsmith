@@ -55,10 +55,10 @@ const CSS_NAMED = {
   yellow: "#ffff00", yellowgreen: "#9acd32",
 };
 
-function normalizeCssColor(raw) {
+export function normalizeCssColor(raw) {
   let value = String(raw).trim().replace(/\s*!important\s*$/i, "");
   if (!value) return null;
-  if (/^#[0-9a-f]{3,8}$/i.test(value)) {
+  if (/^#(?:[0-9a-f]{3,4}|[0-9a-f]{6}|[0-9a-f]{8})$/i.test(value)) {
     let h = value.slice(1);
     if (h.length === 4) h = h.slice(0, 3);
     else if (h.length === 8) h = h.slice(0, 6);
@@ -80,9 +80,13 @@ function parseStyleProps(raw) {
     const m = part.trim().match(/^([a-zA-Z-]+)\s*:\s*(.+)$/);
     if (!m) continue;
     const key = m[1].toLowerCase();
-    if (key !== "fill" && key !== "stroke") continue;
+    if (!["fill", "stroke", "color"].includes(key)) continue;
+    if (key === "fill" && /^none(?:\s*!important)?$/i.test(m[2].trim())) {
+      out.fillColor = "transparent";
+      continue;
+    }
     const color = normalizeCssColor(m[2]);
-    if (color) out[key === "fill" ? "fillColor" : "strokeColor"] = color;
+    if (color) out[{ fill: "fillColor", stroke: "strokeColor", color: "textColor" }[key]] = color;
   }
   return out;
 }
@@ -497,6 +501,7 @@ function parseFlowchart(statements, defaultDir) {
   const groups = [];
   const groupStack = [];
   const linkedIds = new Set();
+  const declaredNodes = new Set();
   const classDefs = new Map();
   const nodeClasses = new Map();
   const nodeStyles = new Map();
@@ -510,9 +515,10 @@ function parseFlowchart(statements, defaultDir) {
     nodeStyles.set(id, { ...(nodeStyles.get(id) || {}), ...props });
   };
 
-  const registerNode = (nodeObj) => {
+  const registerNode = (nodeObj, standalone = false) => {
     if (!nodeObj) return;
     const { classes = [], defined, ...clean } = nodeObj;
+    if (defined || standalone) declaredNodes.add(clean.id);
     for (const cls of classes) addNodeClass(clean.id, cls);
     if (!nodesMap.has(clean.id)) {
       nodesMap.set(clean.id, clean);
@@ -589,7 +595,7 @@ function parseFlowchart(statements, defaultDir) {
     if (links.length === 0) {
       // Standalone node definition(s): e.g. user([User]) or A & B
       for (const tok of splitAmpersand(stmt)) {
-        registerNode(parseNodeToken(tok));
+        registerNode(parseNodeToken(tok), true);
       }
       continue;
     }
@@ -630,18 +636,24 @@ function parseFlowchart(statements, defaultDir) {
 
   // Resolve compound endpoints after all declarations, including forward references.
   const byGroup = new Map(groups.map((g) => [g.id, g]));
-  for (const group of groups) group.nodes = group.nodes.filter((id) => !byGroup.has(id));
-  for (const group of groups) {
-    if (!group.nodes.length && linkedIds.has(group.id)) {
-      nodesMap.set(group.id, { id: group.id, label: group.label, shape: "rectangle" });
+  const usedIds = new Set([...nodesMap.keys(), ...byGroup.keys()]);
+  for (const [id, group] of byGroup) {
+    group.nodes = group.nodes.filter((member) => declaredNodes.has(member) || !byGroup.has(member));
+    if (declaredNodes.has(id)) {
+      let unique = "grp_" + id;
+      while (usedIds.has(unique)) unique = "grp_" + unique;
+      group.id = unique;
+      usedIds.add(unique);
+    } else if (!group.nodes.length && linkedIds.has(id)) {
+      nodesMap.set(id, { id, label: group.label, shape: "rectangle" });
     } else {
-      nodesMap.delete(group.id);
+      nodesMap.delete(id);
     }
   }
   for (const edge of edges) {
     const { from, to } = edge;
-    const start = byGroup.get(from)?.nodes;
-    const end = byGroup.get(to)?.nodes;
+    const start = declaredNodes.has(from) ? null : byGroup.get(from)?.nodes;
+    const end = declaredNodes.has(to) ? null : byGroup.get(to)?.nodes;
     if (start?.length) {
       edge.fromGroup = from;
       edge.from = start.at(-1) === to && start.length > 1 ? start.at(-2) : start.at(-1);
@@ -657,7 +669,9 @@ function parseFlowchart(statements, defaultDir) {
     const merged = { ...classDefs.get("default") };
     for (const cls of nodeClasses.get(id) || []) Object.assign(merged, classDefs.get(cls) || {});
     Object.assign(merged, nodeStyles.get(id) || {});
-    if (merged.fillColor) node.fillColor = merged.fillColor;
+    if (merged.fillColor === "transparent") node.fill = "none";
+    else if (merged.fillColor) node.fillColor = merged.fillColor;
+    if (merged.textColor) node.textColor = merged.textColor;
     if (merged.strokeColor) node.strokeColor = merged.strokeColor;
   }
 
