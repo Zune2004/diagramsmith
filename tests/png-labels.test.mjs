@@ -135,3 +135,24 @@ test("PNG shows every label, with and without outlined ones, in every script", {
   assertLabels(await labelInk(browser, fs.readFileSync(file("mcp.svg"), "utf8"), await mcpPng(spec, dir)), "mcp");
   t.diagnostic(`${compared + LABELS.length} labels compared`);
 });
+
+test("png: a font size given as text, and text elements without text or size, do not stop the export", { skip }, async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "diagramsmith-odd-"));
+  try {
+    const draw = async (name, data) => {
+      const file = path.join(dir, name);
+      fs.writeFileSync(file, JSON.stringify(data));
+      await run(["excalidraw", file, "-o", file + ".png"]);
+      return fs.readFileSync(file + ".png").readUInt32BE(16); // width; run() already fails on any other exit code
+    };
+    const spec = (fontSize) => ({ preset: "playful", nodes: [{ id: "a", label: "Failed", color: "red", fontSize }, { id: "b" }], edges: [{ from: "a", to: "b" }] });
+    assert.equal(await draw("text.json", spec("24")), await draw("number.json", spec(24)));
+    const text = (over) => ({ id: "t", type: "text", x: 20, y: 20, width: 90, height: 25, text: "Hello", fontSize: 20, fontFamily: 5, ...over });
+    const box = { id: "r", type: "rectangle", x: 0, y: 0, width: 200, height: 100 };
+    for (const [i, over] of [{ text: undefined }, { text: null }, { text: 42 }, { width: 0, height: 0 }].entries()) {
+      await draw(`scene${i}.excalidraw`, { type: "excalidraw", version: 2, elements: [box, text(over)] });
+    }
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});

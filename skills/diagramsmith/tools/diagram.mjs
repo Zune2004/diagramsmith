@@ -1009,6 +1009,9 @@ function serveTools() {
     async function renderPng(data, halos, config) {
       const colours = [...new Set(halos.filter(Boolean))];
       const marks = new Map();
+      // A spec or a hand-made scene can hold "24" as a font size, or a text element without text.
+      data = { ...data, elements: data.elements.map((el) => el.type !== "text" ? el : { ...el,
+        text: typeof el.text === "string" ? el.text : "", fontSize: parseFloat(el.fontSize) > 0 ? parseFloat(el.fontSize) : 20 }) };
       data = { ...data, elements: data.elements.map((el, i) => {
         if (!halos[i]) return el;
         const fontSize = Number((el.fontSize + (colours.indexOf(halos[i]) + 1) / 100).toFixed(2));
@@ -1017,7 +1020,7 @@ function serveTools() {
       }) };
       const wanted = { text: 0, outline: 0 }, drawn = { text: 0, outline: 0 };
       data.elements.forEach((el, i) => {
-        if (el.type !== "text") return;
+        if (el.type !== "text" || (el.width < 0.1 && el.height < 0.1)) return; // Excalidraw drops these too
         const lines = el.text.split("\\n").filter((line) => line.trim()).length;
         wanted.text += lines;
         if (halos[i]) wanted.outline += lines;
